@@ -248,6 +248,7 @@ test('home month summary follows an explicit last-day carryover like totals',()=
   })()`);
   assert.equal(result[0].total,0);
   assert.equal(result[0].hours,0);
+  assert.equal(result[0].filled,1);
   assert.equal(result[1].total,3542);
   assert.equal(result[1].hours,11);
   assert.equal(result[1].filled,0);

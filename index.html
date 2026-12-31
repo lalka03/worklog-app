@@ -578,20 +578,23 @@ function monthSummary(y, m, data=DB){
     if(!c) continue;
     const d=parseYmd(key);
     const isLast=sameDay(d,lastDayOfMonth(d));
+    const sourceMonth=d.getFullYear()===y&&d.getMonth()===m;
     const blocks=[c.mainCalc,c.podCalc?.s1,c.podCalc?.s2].filter(Boolean);
-    const belongs=blocks.map((block,index)=>{
+    const items=blocks.map((block,index)=>{
+      const raw=index===0?rec.main:(index===1?rec.pod?.s1:rec.pod?.s2);
+      const active=rec.entry?index===0&&rec.entry.done:!!raw&&Number(raw.hours)>0&&Number(raw.route)>0;
       const acct=accountingMonth(key, block.after && isLast);
-      return acct.y===y && acct.m===m?{block,index,carryover:!!block.after&&isLast}:null;
-    }).filter(Boolean);
-    for(const item of belongs){
-      const {block,index,carryover}=item;
+      return {block,index,active,accountingHere:acct.y===y&&acct.m===m,carryover:!!block.after&&isLast};
+    });
+    for(const item of items){
+      const {block,index,active,accountingHere,carryover}=item;
+      // The shift was worked on its source date, so it counts toward
+      // completion of that month even when its money/hours are carried over.
+      if(sourceMonth&&active){if(index===0) filledKeys.add(key); else podKeys.add(key);}
+      if(!accountingHere) continue;
       total += block.earned+block.waitR;
       hours += block.hours;
       if(carryover) carryoverKeys.add(key);
-      const raw=index===0?rec.main:(index===1?rec.pod?.s1:rec.pod?.s2);
-      const active=rec.entry?index===0&&rec.entry.done:!!raw&&Number(raw.hours)>0&&Number(raw.route)>0;
-      if(!active||carryover) continue;
-      if(index===0) filledKeys.add(key); else podKeys.add(key);
     }
   }
   const plan=monthSchedule(y,m,data);
