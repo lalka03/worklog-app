@@ -79,7 +79,7 @@ test('pilot staging requires one exact empty gateway marker', t => {
 
 test('workflow tests the Yandex branch and signs only a manual release from that branch', () => {
   const workflow = fs.readFileSync(path.join(root, '.github/workflows/build-apk.yml'), 'utf8');
-  assert.match(workflow, /workflow_dispatch:[\s\S]*push:\s*branches: \[\s*worklog-yandex-test,\s*worklog-ui-test\s*\]/);
+  assert.match(workflow, /workflow_dispatch:[\s\S]*push:\s*branches: \[\s*main,\s*worklog-ui-test\s*\]/);
   assert.doesNotMatch(workflow, /worklog-multiuser-test|WorklogTest-release|data\.json/);
   const [checks, release] = workflow.split(/^  release:\s*$/m);
   assert.match(checks, /python-version:\s*['"]3\.12['"]/);
@@ -87,7 +87,7 @@ test('workflow tests the Yandex branch and signs only a manual release from that
   assert.match(checks, /python -m unittest discover -s backend\/tests -v[\s\S]*npm test/);
   assert.doesNotMatch(checks, /WORKLOG_API_BASE_URL|secrets\./);
   assert.ok(release, 'release is a separate job');
-  assert.match(release, /if:.*github\.event_name == 'workflow_dispatch'.*worklog-yandex-test.*worklog-ui-test/);
+  assert.match(release, /if:.*github\.event_name == 'workflow_dispatch'.*refs\/heads\/main.*refs\/heads\/worklog-ui-test/);
   assert.match(release, /needs: test/);
   assert.match(release, /WORKLOG_API_BASE_URL:.*vars\.WORKLOG_API_BASE_URL[\s\S]*node scripts\/stage-pilot-assets\.cjs[\s\S]*assembleRelease/);
   assert.match(release, /name: WorklogYandexTest-release/);
