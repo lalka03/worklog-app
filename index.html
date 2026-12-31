@@ -556,9 +556,21 @@ function accountingMonth(dateStr, after){
   }
   return {y:d.getFullYear(), m:d.getMonth()};
 }
-function monthSummary(y, m, data=DB){
-  let total=0, hours=0, filled=0;
+function monthSchedule(y,m,data=DB){
+  let scheduled=0, exact=true;
   const n=daysInMonth(y,m);
+  for(let day=1; day<=n; day++){
+    const d=new Date(y,m,day), key=ymd(d);
+    const planned=data.profile?WorklogProfile.scheduled(key,data.profile):null;
+    if(planned==='manual'){exact=false;continue;}
+    const shift=planned===null?shiftByDate(d,data.settings):planned;
+    if(shift!=='off') scheduled++;
+  }
+  return {scheduled:exact?scheduled:null, exact};
+}
+function monthSummary(y, m, data=DB){
+  let total=0, hours=0;
+  const filledKeys=new Set(), podKeys=new Set(), carryoverKeys=new Set();
   for(const rec of Object.values(data.days||{})){
     if(!rec || !rec.date) continue;
     const key=rec.date;
@@ -567,17 +579,24 @@ function monthSummary(y, m, data=DB){
     const d=parseYmd(key);
     const isLast=sameDay(d,lastDayOfMonth(d));
     const blocks=[c.mainCalc,c.podCalc?.s1,c.podCalc?.s2].filter(Boolean);
-    const belongs=blocks.filter(block=>{
+    const belongs=blocks.map((block,index)=>{
       const acct=accountingMonth(key, block.after && isLast);
-      return acct.y===y && acct.m===m;
-    });
-    if(belongs.length){
-      filled++;
-      total += belongs.reduce((sum,block)=>sum+block.earned+block.waitR,0);
-      hours += belongs.reduce((sum,block)=>sum+block.hours,0);
+      return acct.y===y && acct.m===m?{block,index,carryover:!!block.after&&isLast}:null;
+    }).filter(Boolean);
+    for(const item of belongs){
+      const {block,index,carryover}=item;
+      total += block.earned+block.waitR;
+      hours += block.hours;
+      if(carryover) carryoverKeys.add(key);
+      const raw=index===0?rec.main:(index===1?rec.pod?.s1:rec.pod?.s2);
+      const active=rec.entry?index===0&&rec.entry.done:!!raw&&Number(raw.hours)>0&&Number(raw.route)>0;
+      if(!active||carryover) continue;
+      if(index===0) filledKeys.add(key); else podKeys.add(key);
     }
   }
-  return {total:round2(total), hours:round2(hours), filled, days:n};
+  const plan=monthSchedule(y,m,data);
+  return {total:round2(total), hours:round2(hours), filled:filledKeys.size, podDays:podKeys.size,
+    carryoverDays:carryoverKeys.size, scheduledDays:plan.scheduled, exactSchedule:plan.exact, days:daysInMonth(y,m)};
 }
 let state = { tab: 'home', viewYear: today().getFullYear(), viewMonth: today().getMonth(), editDate: null, settingsDirty:false };
 function newEmployeeView(){return {uid:null,year:today().getFullYear(),month:today().getMonth(),date:null,mode:'calendar'};}
@@ -1127,7 +1146,7 @@ function renderHome(data=DB,y=state.viewYear,m=state.viewMonth){
   const n=daysInMonth(y,m);
   const t=today();
   const sum=monthSummary(y,m,data);
-  const pct = sum.days ? Math.round(sum.filled/sum.days*100) : 0;
+  const pct = sum.scheduledDays ? Math.min(100,Math.round(sum.filled/sum.scheduledDays*100)) : null;
   let rows='';
   for(let day=1; day<=n; day++){
     const d=new Date(y,m,day);
@@ -1168,10 +1187,10 @@ function renderHome(data=DB,y=state.viewYear,m=state.viewMonth){
       </div>
       <div class="summary-sub">
         <span>Часы: ${fmtHours(sum.hours)}</span>
-        <span>Записей: ${sum.filled}</span>
+        <span>Подработка: ${sum.podDays}</span>
       </div>
-      <div class="progress"><div class="progress-fill" style="width:${pct}%"></div></div>
-      <div class="summary-meta">Заполнено ${sum.filled} из ${sum.days} дней месяца · ${pct}%</div>
+      <div class="progress"><div class="progress-fill" style="width:${pct??0}%"></div></div>
+      <div class="summary-meta">${sum.exactSchedule?`Заполнено ${sum.filled} из ${sum.scheduledDays} рабочих дней · ${pct}%`:`Заполнено ${sum.filled} рабочих дней · график плавающий`}${sum.carryoverDays?` · ✓ Перенос` : ''}</div>
     </div>
     <div class="month-nav">
       <button id="prevM"><svg viewBox="0 0 24 24" width="20" height="20" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg></button>

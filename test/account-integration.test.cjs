@@ -250,8 +250,27 @@ test('home month summary follows an explicit last-day carryover like totals',()=
   assert.equal(result[0].hours,0);
   assert.equal(result[1].total,3542);
   assert.equal(result[1].hours,11);
+  assert.equal(result[1].filled,0);
+  assert.equal(result[1].carryoverDays,1);
   assert.match(result[2],/Заработано за месяц[\s\S]*0,00 ₽/);
-  assert.match(result[3],/Заработано за месяц[\s\S]*3542,00 ₽/);
+  assert.match(result[3],/Заполнено 0 из \d+ рабочих дней · 0%[\s\S]*Перенос/);
+});
+test('home progress uses scheduled workdays and counts side-work days separately',()=>{
+  const h=appHarness();
+  const result=h.run(`(()=>{
+    const profile={...WorklogProfile.defaults(DEFAULT_SETTINGS),schedule:'cycle',workDays:5,offDays:2,anchor:'2026-12-01'};
+    const data=normalizeRemote({version:2,settings:{...DEFAULT_SETTINGS},profile,payments:{},days:{
+      '2026-12-01':{date:'2026-12-01',entry:{done:true,hours:8,overtimeHours:0,waitingHours:0,route:1,departure:'',shift:1,after:false,tariff:WorklogProfile.tariff(profile)}},
+      '2026-12-02':{date:'2026-12-02',main:{hours:8,route:1},pod:{s1:{hours:4,route:1}}}
+    }});
+    return [monthSummary(2026,11,data),renderHome(data,2026,11)];
+  })()`);
+  assert.equal(result[0].scheduledDays,23);
+  assert.equal(result[0].filled,2);
+  assert.equal(result[0].podDays,1);
+  assert.match(result[1],/Заполнено 2 из 23 рабочих дней · 9%/);
+  assert.match(result[1],/Подработка: 1/);
+  assert.doesNotMatch(result[1],/Записей:/);
 });
 test('test_invite_management_hidden_for_staff',async()=>{
   const h=appHarness();
