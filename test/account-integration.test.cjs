@@ -237,6 +237,22 @@ test('employee calendar and totals use employee rates without changing personal 
   assert.match(result[3],/1500,00 ₽/);
   assert.equal(h.run('DB.days[\'2026-11-13\'].main.hours'),2);
 });
+test('home month summary follows an explicit last-day carryover like totals',()=>{
+  const h=appHarness();
+  const result=h.run(`(()=>{
+    const data=normalizeRemote({
+      settings:{anchor:'2026-12-01',p1:0,p2:1,p3:0,rates:{1:300,2:322,3:350}},
+      days:{'2026-12-31':{date:'2026-12-31',main:{hours:11,route:2,after:true}}}
+    });
+    return [monthSummary(2026,11,data),monthSummary(2027,0,data),renderHome(data,2026,11),renderHome(data,2027,0)];
+  })()`);
+  assert.equal(result[0].total,0);
+  assert.equal(result[0].hours,0);
+  assert.equal(result[1].total,3542);
+  assert.equal(result[1].hours,11);
+  assert.match(result[2],/Заработано за месяц[\s\S]*0,00 ₽/);
+  assert.match(result[3],/Заработано за месяц[\s\S]*3542,00 ₽/);
+});
 test('test_invite_management_hidden_for_staff',async()=>{
   const h=appHarness();
   await h.login('alpha');

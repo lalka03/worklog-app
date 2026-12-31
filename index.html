@@ -559,17 +559,22 @@ function accountingMonth(dateStr, after){
 function monthSummary(y, m, data=DB){
   let total=0, hours=0, filled=0;
   const n=daysInMonth(y,m);
-  for(let day=1; day<=n; day++){
-    const d=new Date(y,m,day);
-    const key=ymd(d);
-    const rec=data.days[key];
-    if(!rec) continue;
+  for(const rec of Object.values(data.days||{})){
+    if(!rec || !rec.date) continue;
+    const key=rec.date;
     const c=calcDay(rec,data.settings);
     if(!c) continue;
-    if(c.totalHours>0 || c.totalEarned>0){
+    const d=parseYmd(key);
+    const isLast=sameDay(d,lastDayOfMonth(d));
+    const blocks=[c.mainCalc,c.podCalc?.s1,c.podCalc?.s2].filter(Boolean);
+    const belongs=blocks.filter(block=>{
+      const acct=accountingMonth(key, block.after && isLast);
+      return acct.y===y && acct.m===m;
+    });
+    if(belongs.length){
       filled++;
-      total += c.totalEarned + c.totalWaitR;
-      hours += c.totalHours;
+      total += belongs.reduce((sum,block)=>sum+block.earned+block.waitR,0);
+      hours += belongs.reduce((sum,block)=>sum+block.hours,0);
     }
   }
   return {total:round2(total), hours:round2(hours), filled, days:n};
