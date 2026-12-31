@@ -25,6 +25,8 @@ const files = new Map([
   ['account.js', readFileSync('account.js')],
   ['api.js', readFileSync('api.js')],
   ['sync.js', readFileSync('sync.js')],
+  ['work-profile.js', readFileSync('work-profile.js')],
+  ['work-profile-ui.js', readFileSync('work-profile-ui.js')],
 ]);
 
 // Require a fresh staging directory so older releases cannot supply extra files.

@@ -116,6 +116,8 @@
   .modal-box h3{margin:0 0 8px; font-size:18px;}
   .modal-box p{margin:0 0 20px; font-size:14px; color:var(--muted);}
 </style>
+<script src="work-profile.js"></script>
+<script src="work-profile-ui.js"></script>
 <script src="account.js"></script>
 <script src="api.js"></script>
 <script src="sync.js"></script>
@@ -129,7 +131,7 @@
   <div class="hdr-actions">
     <button class="btn" id="btnLogout" style="display:none">Выйти</button>
     <button class="btn-icon" id="btnTheme" title="Переключить тему"></button>
-    <button class="btn-icon" id="btnAddToday" title="Добавить на сегодня" style="display:none;">
+    <button class="btn-icon" id="btnAddToday" title="Добавить смену" aria-label="Добавить смену" style="display:none;">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
     </button>
   </div>
@@ -219,6 +221,7 @@ const api=WorklogApi.create({baseUrl:WORKLOG_API_BASE_URL,fetch:(...args)=>fetch
 
 function normalizeRemote(remote){
   const settings={...DEFAULT_SETTINGS,...remote?.settings,rates:{...DEFAULT_SETTINGS.rates,...remote?.settings?.rates}};
+  if(remote?.version===2) return {version:2,settings,days:remote.days||{},profile:remote.profile,payments:remote.payments||{}};
   return {version:1,settings,days:remote?.days||{}};
 }
 function saveDB(data=DB){
@@ -244,7 +247,7 @@ function clearAccount(){
   cancelConfirm?.();
   DB=normalizeRemote();
   const date=today();
-  Object.assign(state,{tab:'home',viewYear:date.getFullYear(),viewMonth:date.getMonth(),editDate:null,settingsDirty:false});
+  Object.assign(state,{tab:'home',viewYear:date.getFullYear(),viewMonth:date.getMonth(),editDate:null,settingsDirty:false,setup:null,paymentMonth:null});
 }
 async function bindAccount(user){
   clearAccount();
@@ -269,6 +272,7 @@ async function bindAccount(user){
   if(api.isOffline()) scheduleSync(navigator.onLine===false?60000:syncDelay);
   else if(disconnected) await disconnect();
   else await runSync(current);
+  if(current===session) maybeStartWorkSetup();
 }
 function personalValid(){
   if(!activeUser || !api.isOffline() || api.offlineValid()) return true;
@@ -458,6 +462,17 @@ function shiftByDate(d, settings=DB.settings){
 }
 const shiftLabel = s => s===1?'Смена 1':(s===2?'Смена 2':'Выходной');
 const shiftClass = s => s===1?'s1':(s===2?'s2':'off');
+// After midnight, finish the previous second shift under its start date.
+function workDate(now=new Date(), settings=DB.settings, cutoffHour=6){
+  const date=new Date(now.getFullYear(),now.getMonth(),now.getDate());
+  if(settings===DB.settings && DB.profile && DB.profile.schedule!=='legacy') return date;
+  if(now.getHours()<cutoffHour){
+    const previous=new Date(date);
+    previous.setDate(previous.getDate()-1);
+    if(shiftByDate(previous,settings)===2) return previous;
+  }
+  return date;
+}
 function calcBlock(block, smena, isPod, s=DB.settings){
   const out = {hours:0, rate:0, earned:0, waitH:0, waitR:0, after:false, valid:false};
   if(!block) return out;
@@ -485,6 +500,12 @@ function calcBlock(block, smena, isPod, s=DB.settings){
 }
 function calcDay(dayObj, settings=DB.settings){
   if(!dayObj) return null;
+  if(dayObj.tariffSettings) settings=dayObj.tariffSettings;
+  if(dayObj.entry){
+    const c=WorklogProfile.calculate(dayObj.entry);
+    return {date:dayObj.date,shift:dayObj.entry.shift,isVyh:false,mainCalc:{hours:c.hours,rate:c.rate,earned:(c.baseCents+c.overtimeCents)/100,waitH:c.waitingHours||0,waitR:c.waitingCents/100,after:!!dayObj.entry.after&&sameDay(parseYmd(dayObj.date),lastDayOfMonth(parseYmd(dayObj.date))),valid:true},
+      podCalc:{s1:null,s2:null},totalHours:c.hours,totalEarned:(c.baseCents+c.overtimeCents)/100,totalWaitH:c.waitingHours||0,totalWaitR:c.waitingCents/100};
+  }
   const date = parseYmd(dayObj.date);
   const isLast = sameDay(date, lastDayOfMonth(date));
   const shift = shiftByDate(date, settings);
@@ -585,7 +606,7 @@ function setTab(t){
     adminSecret=null;
     if(state.tab==='employees') employeeView={...employeeView};
   }
-  state.tab=t; state.editDate=null; state.settingsDirty=false;
+  state.tab=t; state.editDate=null; state.settingsDirty=false; state.setup=null;
   document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('active', b.dataset.tab===t));
   render(); window.scrollTo({top:0, behavior:'instant'});
   if(t==='employees'){refreshEmployees();refreshInvites();}
@@ -595,7 +616,7 @@ document.getElementById('nav').addEventListener('click', e=>{
   if(b) setTab(b.dataset.tab);
 });
 document.getElementById('btnAddToday').onclick = () => {
-  state.editDate = ymd(today());
+  state.editDate = ymd(workDate());
   render();
 };
 function renderLogin(app){
@@ -1057,6 +1078,7 @@ function render(){
     if(activeUser){app.textContent=accountError || 'Доступ недоступен'; return;}
     renderLogin(app); return;
   }
+  if(state.setup){renderWorkSetup(app);return;}
   if(state.tab==='employees'){
     if(isAdmin!==true){state.tab='home';render();return;}
     hTitle.textContent='Сотрудники';
@@ -1082,6 +1104,8 @@ function render(){
     hTitle.textContent='Итоги';
     hSub.textContent='Сводка по месяцам';
     app.innerHTML = renderTotals();
+    app.insertAdjacentHTML('beforeend',renderPayments());
+    bindPayments();
     return;
   }
   if(state.tab==='settings'){
@@ -1103,7 +1127,8 @@ function renderHome(data=DB,y=state.viewYear,m=state.viewMonth){
   for(let day=1; day<=n; day++){
     const d=new Date(y,m,day);
     const key=ymd(d);
-    const sh=shiftByDate(d,data.settings);
+    const planned=data.profile?WorklogProfile.scheduled(key,data.profile):null;
+    const sh=planned===null?shiftByDate(d,data.settings):planned;
     const rec=data.days[key];
     let brief='';
     if(rec){
@@ -1121,13 +1146,14 @@ function renderHome(data=DB,y=state.viewYear,m=state.viewMonth){
       <div class="day-item" style="${isToday?'border-color:var(--accent);':''}" data-date="${key}">
         <div class="day-date" style="${isToday?'background:var(--accent); color:#fff;':''}">${day}<span style="${isToday?'color:rgba(255,255,255,0.8);':''}">${WD_SHORT[d.getDay()]}</span></div>
         <div class="day-info">
-          <div class="day-shift"><span class="badge ${shiftClass(sh)}">${shiftLabel(sh)}</span></div>
+          <div class="day-shift"><span class="badge ${shiftClass(sh)}">${sh==='manual'?'По факту выхода':shiftLabel(sh)}</span></div>
           ${brief || '<div class="day-lines"><div>Нет записи</div></div>'}
         </div>
         <svg viewBox="0 0 24 24" width="20" height="20" stroke="var(--muted)" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
       </div>`;
   }
   return `
+    ${data===DB&&!data.profile?'<div class="card"><h2>Настроим вашу работу</h2><p>График, ставка и выплаты — несколько простых шагов.</p><button class="btn primary" id="startSetup">Настроить</button></div>':''}
     <div class="card summary-card">
       <div class="summary-top">
         <div>
@@ -1151,6 +1177,7 @@ function renderHome(data=DB,y=state.viewYear,m=state.viewMonth){
   `;
 }
 function bindHome(){
+  const setup=document.getElementById('startSetup');if(setup) setup.onclick=startWorkSetup;
   document.getElementById('prevM').onclick=()=>{ let m=state.viewMonth-1, y=state.viewYear; if(m<0){m=11;y--;} state.viewMonth=m; state.viewYear=y; render(); };
   document.getElementById('nextM').onclick=()=>{ let m=state.viewMonth+1, y=state.viewYear; if(m>11){m=0;y++;} state.viewMonth=m; state.viewYear=y; render(); };
   document.querySelectorAll('.day-item[data-date]').forEach(el=>{
@@ -1158,6 +1185,7 @@ function bindHome(){
   });
 }
 function renderForm(dateStr){
+  if(usesUniversalForm(dateStr)) return renderUniversalForm(dateStr);
   const d = parseYmd(dateStr);
   const sh = shiftByDate(d);
   const isVyh = sh==='off';
@@ -1235,6 +1263,7 @@ function fieldAfter(id,val){
   return `<label class="checkbox-row"><input id="${id}" type="checkbox" ${val?'checked':''}><span>После (перенести смену в след. месяц)</span></label>`;
 }
 function bindForm(){
+  if(usesUniversalForm(state.editDate)){bindUniversalForm();return;}
   const dateStr = state.editDate;
   document.getElementById('backBtn').onclick=()=>{ state.editDate=null; render(); };
   document.getElementById('clearBtn').onclick=async()=>{
@@ -1264,6 +1293,8 @@ function collectForm(){
   const sh=shiftByDate(parseYmd(dateStr));
   const isVyh=sh==='off';
   const obj={date:dateStr, main:{}, pod:{s1:{}, s2:{}}};
+  if(DB.days[dateStr]?.tariffSettings) obj.tariffSettings=structuredClone(DB.days[dateStr].tariffSettings);
+  else if(DB.profile) obj.tariffSettings={...DB.settings,rates:{...DB.profile.rates},th1:DB.profile.th1,th2:DB.profile.th2};
   const g=id=>document.getElementById(id);
   if(!isVyh){
     obj.main.hours=g('m_hours').value; obj.main.route=readSeg('m_route'); obj.main.departure=g('m_dep').value;
@@ -1419,7 +1450,8 @@ function renderTotals(data=DB){
 function renderSettings(){
   const s=DB.settings;
   return `
-    <div class="card">
+    <div class="card"><h2>Ваш профиль работы</h2><p>Выберите график, способ оплаты и даты выплат. Новые записи сохраняют свой тариф.</p><button class="btn primary" id="profileSetup">${DB.profile?'Изменить профиль':'Пройти настройку'}</button></div>
+    <details><summary>Прежние настройки — для старых записей</summary><p class="muted">Изменение тарифов ниже пересчитает старые записи. Для новых смен используйте профиль работы выше.</p><div class="card">
       <h2>График смен</h2>
       <div class="input-group"><input id="set_anchor" type="date" placeholder=" " value="${s.anchor}"><label>Якорная дата (День 1)</label></div>
       <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:10px;">
@@ -1442,7 +1474,7 @@ function renderSettings(){
       <div class="input-group"><input id="set_coef" type="number" step="0.1" placeholder=" " value="${s.coef}"><label>Коэф. подработки</label></div>
       <button class="btn primary grow" id="set_save" style="width:100%;">Сохранить настройки</button>
     </div>
-    <div class="card">
+    </details><div class="card">
       <h2>Управление данными</h2>
       <div class="muted" style="margin-bottom:12px;">Сохранено дней: ${Object.keys(DB.days).length}</div>
       <div style="display:flex; flex-direction:column; gap:10px;">
@@ -1455,6 +1487,7 @@ function renderSettings(){
   `;
 }
 function bindSettings(){
+  document.getElementById('profileSetup').onclick=startWorkSetup;
   document.querySelectorAll('input[id^="set_"]').forEach(input=>input.addEventListener('input',()=>{state.settingsDirty=true;}));
   document.getElementById('set_save').onclick=()=>{
     const g=id=>document.getElementById(id);
@@ -1478,7 +1511,7 @@ function bindSettings(){
       const text=await file.text();
       if(current!==session || !canWrite(activeUser,isAdmin)) return;
       const imported=JSON.parse(text);
-      if(!imported || !imported.days || (imported.version!==undefined && imported.version!==1)) throw new Error('Invalid backup');
+      if(!imported || !imported.days || (imported.version!==undefined && ![1,2].includes(imported.version))) throw new Error('Invalid backup');
       const data=normalizeRemote(imported);
       if(!validateWorklog(data)) throw new Error('Invalid worklog');
       if(await confirmModal('Импорт','Текущие данные будут заменены.','Заменить') && saveDB(data)){

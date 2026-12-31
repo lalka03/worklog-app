@@ -3,14 +3,14 @@ name: Worklog Yandex Test
 on:
   workflow_dispatch:
   push:
-    branches: [ worklog-yandex-test ]
+    branches: [ worklog-yandex-test, worklog-ui-test ]
 
 permissions:
   contents: read
 
 jobs:
   test:
-    if: github.ref == 'refs/heads/worklog-yandex-test'
+    if: github.ref == 'refs/heads/worklog-yandex-test' || github.ref == 'refs/heads/worklog-ui-test'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -36,7 +36,7 @@ jobs:
         run: npm test
 
   release:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/worklog-yandex-test'
+    if: github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/worklog-yandex-test' || github.ref == 'refs/heads/worklog-ui-test')
     needs: test
     runs-on: ubuntu-latest
     steps:

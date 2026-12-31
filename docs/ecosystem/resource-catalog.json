@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "checked_date": "2026-12-31",
+  "resources": [
+    {"id":"worklog-v37","kind":"source","location":"/home/agent/workspace/outputs/552f7353-1394-4b08-acc1-1aa0942a3d60/worklog-v37","revision":"aeb82ccee13763f32aa1873bb612294faf8432b7","status":"reference"},
+    {"id":"worklog-github","kind":"git","location":"https://github.com/lalka03/worklog-app","branch":"worklog-yandex-test","revision":"8dead45f5ec1c291188eeccd234609dd823b08fc","status":"read-verified; write-not-verified"},
+    {"id":"worklog-night-shift-candidate","kind":"source","location":"/home/agent/workspace/outputs/23b71f2a-a233-40c2-9e79-fad8aea8f12a/worklog-next","branch":"worklog-ecosystem-prep","status":"local-only; 155 node tests passed"},
+    {"id":"worklog-graph","kind":"code-map","location":"/home/agent/workspace/outputs/23b71f2a-a233-40c2-9e79-fad8aea8f12a/worklog-map/graphify-out/graph.json","status":"800 nodes; 2115 edges; code-only; inline HTML JavaScript not fully represented"},
+    {"id":"obsidian-project-entry","kind":"knowledge-index","location":"Obsidian: НАВИГАЦИЯ — проекты TTE / 01 — Работа / Паспорт проекта","status":"existing-navigation"},
+    {"id":"google-drive-main","kind":"storage","location":"rclone:tte-full:","status":"connected; quota-read-verified","total_bytes":429496729600,"free_bytes":393752252999},
+    {"id":"yandex-disk","kind":"storage","location":null,"status":"not-connected; reported capacity 1 TB"},
+    {"id":"yandex-cloud-view","kind":"operator-access","location":null,"status":"not-connected; CLI download blocked HTTP 403"},
+    {"id":"yandex-mail","kind":"mail","location":null,"status":"not-connected; owner email and authorization needed"},
+    {"id":"ecosystem-identity","kind":"design","location":"spec/SPEC-shared-identity.md","status":"specification; not deployed"}
+  ]
+}

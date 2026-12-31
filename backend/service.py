@@ -166,6 +166,17 @@ def _validate_shift(block):
 
 
 def _validate_worklog(data):
+    if isinstance(data, dict) and data.get("version") == 2:
+        from .work_profile import legacy_base
+        try:
+            base = legacy_base(data)
+        except (ValueError, TypeError, KeyError):
+            raise DomainError("invalid_worklog", 422) from None
+        _validate_worklog(base)
+        for day in data['days'].values():
+            if 'tariffSettings' in day:
+                _validate_worklog({'version': 1, 'settings': day['tariffSettings'], 'days': {}})
+        return
     _worklog_required(isinstance(data, dict) and data.keys() == {"days", "settings", "version"})
     _worklog_required(type(data["version"]) is int and data["version"] == 1)
     settings = data["settings"]

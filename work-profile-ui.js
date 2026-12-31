@@ -1,0 +1,120 @@
+'use strict';
+// Functions are called after the application has bound an authenticated UID.
+function profileInput(id,label,value,type='number',extra=''){
+  return `<div class="input-group"><input id="${id}" type="${type}" value="${value}" placeholder=" " ${extra}><label>${label}</label></div>`;
+}
+function startWorkSetup(){state.setup={step:0,draft:structuredClone(DB.profile||WorklogProfile.defaults(DB.settings))};state.settingsDirty=true;render();}
+function maybeStartWorkSetup(){
+  if(document.visibilityState!=='visible'||!scope||api.isOffline()||disconnected||DB.profile||Object.keys(DB.days).length||syncState?.revision!==0||syncState.error||syncState.pending)return;
+  try{if(localStorage.getItem('worklog.setup.skipped:'+scope.uid)==='1')return;}catch{return;}
+  startWorkSetup();
+}
+function postponeWorkSetup(){
+  try{localStorage.setItem('worklog.setup.skipped:'+scope.uid,'1');}catch{}
+  state.setup=null;state.settingsDirty=false;render();
+}
+function setupSelect(id,label,options,value){
+  return `<label style="display:block;margin-bottom:16px">${label}<select id="${id}" style="display:block;width:100%;padding:14px;margin-top:8px;font:inherit">${options.map(([v,t])=>`<option value="${v}" ${v===value?'selected':''}>${t}</option>`).join('')}</select></label>`;
+}
+function setupCheck(id,label,value){return `<label class="checkbox-row"><input type="checkbox" id="${id}" ${value?'checked':''}><span>${label}</span></label>`;}
+function renderWorkSetup(app){
+  const {step,draft:p}=state.setup;
+  const pages=['Как вам платят','Ваш график','Доплаты','Когда приходят деньги'];
+  document.getElementById('hTitle').textContent='Настроим Worklog';
+  document.getElementById('hSub').textContent=`Шаг ${step+1} из 4`;
+  let content='';
+  if(step===0){
+    content=setupSelect('guide_mode','За что тебе считают эту смену?',[['route','За часы — ставка зависит от числа рейсов'],['hourly','За часы — обычная ставка'],['shift','Фиксированная сумма за смену'],['trip','За каждый рейс']],p.mode);
+    if(p.mode==='route') content+='<p class="muted">Число рейсов за всю смену определяет цену каждого отработанного часа. Это не оплата за каждый рейс.</p>'+[1,2,3].map(n=>profileInput('guide_rate'+n,n+' рейс(а) за смену — ₽/ч',p.rates[n],'number','min="0" max="10000000" step="0.01"')).join('');
+    if(p.mode==='hourly') content+=profileInput('guide_hourly','Ставка, ₽ за час',p.hourlyRate,'number','min="0" max="10000000" step="0.01"');
+    if(p.mode==='shift') content+=profileInput('guide_shift','Сумма за смену, ₽',p.shiftRate,'number','min="0" max="10000000" step="0.01"')+'<p class="muted">Для учёта достаточно отметить «Смена отработана». Часы необязательны.</p>';
+    if(p.mode==='trip') content+=setupSelect('guide_trip_pricing','Как считать рейсы?',[['fixed','Одна цена за каждый рейс'],['individual','У каждого рейса может быть своя цена']],p.tripPricingMode||'fixed')+profileInput('guide_trip_rate','Цена одного рейса, ₽',p.tripRate||250,'number','min="0" max="10000000" step="0.01"')+'<p class="muted">Часы в этой модели не влияют на заработок.</p>';
+  }
+  if(step===1){
+    content=setupSelect('guide_schedule','Как чередуется работа',[['legacy','Мой прежний график: смены 1 и 2, затем выходные'],['cycle','Рабочие дни / выходные, в том числе вахта'],['manual','Плавающий график — отмечаю выходы сам']],p.schedule);
+    if(p.schedule==='cycle') content+=profileInput('guide_work','Рабочих дней подряд',p.workDays,'number','min="1" max="366" step="1"')+profileInput('guide_off','Выходных подряд',p.offDays,'number','min="0" max="366" step="1"')+profileInput('guide_anchor','Первый рабочий день цикла',p.anchor,'date')+'<p class="muted">Пример: вахта — 15 рабочих / 15 выходных. Запланированный день не считается отработанным автоматически.</p>';
+    if(p.schedule==='legacy') content+='<p class="muted">Сохраняется действующее чередование из прежних настроек. У Ивана это 3 первые + 3 вторые смены + 3 выходных.</p>';
+  }
+  if(step===2) content=setupCheck('guide_ot','Есть отдельно оплачиваемая переработка',p.overtimeEnabled)+profileInput('guide_otrate','Полная ставка переработки, ₽/ч',p.overtimeRate,'number','min="0" max="10000000" step="0.01"')+'<p class="muted">Основные часы вводятся без переработки. Например, 8 обычных и 2 сверхурочных.</p>'+setupCheck('guide_wait','Есть оплачиваемое ожидание',p.waitingEnabled)+profileInput('guide_waitrate','Ставка ожидания, ₽/ч',p.waitingRate,'number','min="0" max="10000000" step="0.01"')+'<p class="muted">В новых записях ожидание указывается в часах. Старые записи с поздним выездом рассчитываются по прежнему правилу. Чтобы перейти на новые правила, укажите свою ставку ожидания; автоматический поздний выезд пока остаётся в старой форме.</p>';
+  if(step===2) content=content.replace(/<p class="muted">В новых записях[\s\S]*?<\/p>$/,'')+setupSelect('guide_waitmode','Правило ожидания',[['departure','Поздний выезд: половина часовой ставки после порога'],['hours','Ввожу часы ожидания по отдельной ставке']],p.waitingMode)+profileInput('guide_th1','Порог первой смены, час суток',p.th1,'number','min="0" max="24" step="0.01"')+profileInput('guide_th2','Порог второй смены, час суток',p.th2,'number','min="0" max="24" step="0.01"')+'<p class="muted">При позднем выезде ожидание считается как раньше: время после порога × половина ставки часа. Для оплаты за смену укажите также часовую базу.</p>'+profileInput('guide_waitbase','Часовая база для ожидания при оплате за смену',p.hourlyRate,'number','min="0" max="10000000" step="0.01"');
+  if(step===3) content=profileInput('guide_salary','Зарплата — число месяца',p.salaryDay,'number','min="1" max="31" step="1"')+profileInput('guide_advance','Аванс — число месяца',p.advanceDay,'number','min="1" max="31" step="1"')+setupSelect('guide_balance','Как обычно получаете оставшуюся сумму',[['cash','Наличными на руки'],['card','На карту']],p.balanceMethod)+'<p class="muted">Даты служат ориентиром. Деньги считаются полученными только после вашей записи. Месяц работы для каждой выплаты выбираете отдельно.</p>';
+  app.innerHTML=`<div class="card"><div class="muted">${step+1} / 4</div><h2>${pages[step]}</h2>${content}<p role="alert" id="guide_error"></p><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="guide_back">${step?'Назад':'Позже'}</button><button class="btn primary" id="guide_next">${step===3?'Сохранить профиль':'Далее'}</button><button class="btn" id="guide_cancel">Отменить настройку</button></div></div>`;
+  const get=id=>document.getElementById(id);
+  function collect(){
+    if(step===0){p.mode=get('guide_mode').value;if(p.mode==='route')for(const n of [1,2,3])p.rates[n]=Number(get('guide_rate'+n)?.value??p.rates[n]);if(get('guide_hourly'))p.hourlyRate=Number(get('guide_hourly').value);if(get('guide_shift'))p.shiftRate=Number(get('guide_shift').value);if(get('guide_trip_pricing'))p.tripPricingMode=get('guide_trip_pricing').value;if(get('guide_trip_rate'))p.tripRate=Number(get('guide_trip_rate').value);}
+    if(step===1){p.schedule=get('guide_schedule').value;if(get('guide_work')){p.workDays=Number(get('guide_work').value);p.offDays=Number(get('guide_off').value);p.anchor=get('guide_anchor').value;}}
+    if(step===2){p.overtimeEnabled=get('guide_ot').checked;p.overtimeRate=Number(get('guide_otrate').value);p.waitingEnabled=get('guide_wait').checked;p.waitingRate=Number(get('guide_waitrate').value);p.waitingMode=get('guide_waitmode').value;p.th1=Number(get('guide_th1').value);p.th2=Number(get('guide_th2').value);p.hourlyRate=Number(get('guide_waitbase').value);}
+    if(step===3){p.salaryDay=Number(get('guide_salary').value);p.advanceDay=Number(get('guide_advance').value);p.balanceMethod=get('guide_balance').value;}
+  }
+  for(const id of ['guide_mode','guide_schedule'])if(get(id))get(id).onchange=()=>{collect();renderWorkSetup(app);};
+  get('guide_back').onclick=()=>{collect();if(step){state.setup.step--;render();}else postponeWorkSetup();};
+  get('guide_cancel').onclick=postponeWorkSetup;
+  get('guide_next').onclick=()=>{
+    const inputs=[...app.querySelectorAll('input')];if(inputs.some(i=>!i.reportValidity()))return;
+    collect();if(!WorklogProfile.validProfile(p)){get('guide_error').textContent='Проверьте даты, ставки и число дней.';return;}
+    if(step<3){state.setup.step++;render();return;}
+    if(saveDB({...DB,version:2,profile:p,payments:DB.payments||{}})){state.setup=null;state.settingsDirty=false;state.tab='home';render();toast('Профиль сохранён');}
+  };
+}
+function renderUniversalForm(date){
+  const e=DB.days[date]?.entry,p=DB.profile;
+  const t=e?.tariff||WorklogProfile.tariff(p);
+  const tripOptions=[['1','1'],['2','2'],['3','3'],['4','4']];
+  const routeField=t.mode==='route'||t.mode==='trip'?`<label class="field-label">Количество рейсов</label><div class="segmented" id="u_route">${tripOptions.map(([v,l])=>`<button type="button" data-v="${v}" class="${String(e?.route||1)===v?'on':''}">${l}</button>`).join('')}<button type="button" data-v="more" class="${Number(e?.route)>4?'on':''}">Ещё</button></div>${Number(e?.route)>4?profileInput('u_route_more','Своё количество рейсов',e.route,'number','min="1" max="1000" step="1"'):''}`:'';
+  const hoursField=t.mode==='shift'?'':profileInput('u_hours','Отработано часов',e?.hours??0,'number','min="0" max="24" step="0.01"');
+  return `<div class="card"><button class="btn" id="u_back">Назад</button><h2>${t.mode==='shift'?'Отработанная смена':t.mode==='trip'?'Рейсы за смену':'Рабочий день'}</h2>${setupCheck('u_done','Смена отработана',e?.done??true)}
+    ${hoursField}
+    ${routeField}
+    ${t.mode==='trip'&&t.tripPricingMode==='individual'&&Number(e?.route)>0?profileInput('u_trip_amounts','Сумма рейса (можно указать общую)',e?.tripAmounts?.[0]??t.tripRate,'number','min="0" max="10000000" step="0.01"'):''}
+    ${t.overtimeRate>0?profileInput('u_ot','Часы переработки',e?.overtimeHours??0,'number','min="0" max="24" step="0.01"'):''}
+    ${t.waitingMode==='hours'?profileInput('u_wait','Часы ожидания',e?.waitingHours??0,'number','min="0" max="24" step="0.01"'):''}
+    ${t.waitingMode==='departure'?profileInput('u_dep','Фактическое время выезда',e?.departure||'','time')+setupSelect('u_shift','Смена для порога ожидания',[['1','Первая'],['2','Вторая']],String(e?.shift||(shiftByDate(parseYmd(date))===2?2:1))):''}
+    ${sameDay(parseYmd(date),lastDayOfMonth(parseYmd(date)))?fieldAfter('u_after',e?.after):''}
+    <p class="muted">${t.mode==='shift'?'Фиксированная сумма: '+fmt2(t.shiftRate)+' ₽ за смену.':t.mode==='trip'?'Цена рейса: '+fmt2(t.tripRate||0)+' ₽. Часы не участвуют.':'Ставка: '+fmt2(t.mode==='route'?t.rates[e?.route||1]:t.hourlyRate)+' ₽/ч.'} ${t.overtimeRate>0?'Переработка: '+fmt2(t.overtimeRate)+' ₽/ч.':''} ${t.waitingRate>0?'Ожидание: '+fmt2(t.waitingRate)+' ₽/ч.':''}</p><output id="u_total" style="font-size:24px;font-weight:700"></output><p role="alert" id="u_error"></p><button class="btn primary" id="u_save">Сохранить</button></div>`;
+}
+function usesUniversalForm(date){
+  const p=DB.profile;
+  const classic=p&&p.mode==='route'&&p.schedule==='legacy'&&!p.overtimeEnabled&&p.waitingEnabled&&p.waitingMode==='departure';
+  return !!DB.days[date]?.entry || (!!p&&!DB.days[date]&&!classic);
+}
+function bindUniversalForm(){
+  const g=id=>document.getElementById(id),date=state.editDate;
+  const tariff=structuredClone(DB.days[date]?.entry?.tariff||WorklogProfile.tariff(DB.profile));
+  const readRoute=()=>{const seg=g('u_route');const selected=seg?.querySelector('button.on')?.dataset.v;return selected==='more'?Number(g('u_route_more')?.value||5):Number(selected||1);};
+  const entry=()=>{const done=g('u_done').checked,route=readRoute(),amount=g('u_trip_amounts'),out={done,hours:done?Number(g('u_hours')?.value||0):0,route,overtimeHours:done?Number(g('u_ot')?.value||0):0,waitingHours:done?Number(g('u_wait')?.value||0):0,departure:done?(g('u_dep')?.value||''):'',shift:Number(g('u_shift')?.value||1),after:!!g('u_after')?.checked,tariff};if(amount)out.tripAmounts=[...Array(route)].map(()=>Number(amount.value||tariff.tripRate||0));return out;};
+  const update=()=>{try{const c=WorklogProfile.calculate(entry());g('u_total').textContent=fmt2(c.totalCents/100)+' ₽';g('u_error').textContent='';}catch(e){g('u_error').textContent=e.message;}};
+  g('u_back').onclick=()=>{state.editDate=null;render();};
+  ['u_hours','u_done','u_ot','u_route','u_route_more','u_trip_amounts','u_wait','u_dep','u_shift'].forEach(id=>{if(g(id))g(id).oninput=update;});
+  g('u_route')?.addEventListener('click',e=>{const b=e.target.closest('button[data-v]');if(!b)return;g('u_route').querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));if(b.dataset.v==='more'&&!g('u_route_more')){g('u_route').insertAdjacentHTML('afterend',profileInput('u_route_more','Своё количество рейсов',5,'number','min="1" max="1000" step="1"'));g('u_route_more').oninput=update;}update();});
+  g('u_save').onclick=()=>{
+    try{const e=entry();WorklogProfile.calculate(e);if(![...document.getElementById('app').querySelectorAll('input')].every(i=>i.reportValidity()))return;
+      const days={...DB.days};if(e.done)days[date]={date,entry:e};else delete days[date];
+      if(saveDB({...DB,days})){state.editDate=null;render();toast('Сохранено');}
+    }catch(e){g('u_error').textContent=e.message;}
+  };update();
+}
+function renderPayments(){
+  const period=state.paymentMonth||`${state.viewYear}-${String(state.viewMonth+1).padStart(2,'0')}`;
+  const [y,m]=period.split('-').map(Number);
+  const earned=aggregate().find(r=>r.y===y&&r.m===m-1)?.total||0;
+  const p=DB.profile||WorklogProfile.defaults(DB.settings),payments=DB.payments||{};
+  const s=WorklogProfile.settlement(WorklogProfile.money(earned),payments,period);
+  const kinds={advance:'Аванс',salary:'Зарплата',other:'Другая выплата'};
+  const rows=Object.entries(payments).filter(([,r])=>r.month===period).sort((a,b)=>a[1].date.localeCompare(b[1].date)).map(([id,r])=>`<div class="calc-row"><span>${r.date} · ${kinds[r.kind]} · ${r.method==='card'?'карта':'наличные'}</span><b>${fmt2(r.amountCents/100)} ₽</b><button class="btn" data-payment-remove="${id}" aria-label="Удалить выплату">×</button></div>`).join('');
+  return `<div class="card" id="paymentCard"><h2>Получено и осталось</h2>${profileInput('pay_period','За месяц работы',period,'month')}<div class="calc-row"><span>Начислено</span><b>${fmt2(earned)} ₽</b></div><div class="calc-row"><span>Получено всего</span><b>${fmt2(s.paidCents/100)} ₽</b></div><div class="calc-row"><span>Из них на карту / наличными</span><b>${fmt2(s.cardCents/100)} / ${fmt2(s.cashCents/100)} ₽</b></div><div class="calc-row total"><span>${s.balanceCents<0?'Переплата':p.balanceMethod==='cash'?'Осталось получить на руки':'Осталось получить на карту'}</span><b>${fmt2(Math.abs(s.balanceCents)/100)} ₽</b></div><p class="muted">Обычные даты в календаре: зарплата ${WorklogProfile.dueDate(period,'salary',p)}, аванс ${WorklogProfile.dueDate(period,'advance',p)}. К какому месяцу относится выплата, выбирайте вручную. Дата остатка не назначена.</p>${rows||'<p class="muted">Фактические выплаты ещё не записаны.</p>'}<details><summary>Записать полученные деньги</summary>${profileInput('pay_date','Фактическая дата получения',ymd(today()),'date')}${setupSelect('pay_kind','Что получили',[['advance','Аванс'],['salary','Зарплата'],['other','Другая выплата']],'advance')}${setupSelect('pay_method','Способ получения',[['card','На карту'],['cash','Наличными']],'card')}${profileInput('pay_amount','Сумма, ₽','','number','min="0.01" max="10000000000" step="0.01" required')}<p class="muted">Будет вычтено из месяца работы, выбранного выше.</p><p role="alert" id="pay_error"></p><button class="btn primary" id="pay_add">Добавить выплату</button></details></div>`;
+}
+function bindPayments(){
+  const g=id=>document.getElementById(id);
+  g('pay_period').onchange=()=>{if(g('pay_period').value){state.paymentMonth=g('pay_period').value;state.settingsDirty=false;render();}};
+  for(const id of ['pay_amount','pay_date','pay_kind','pay_method'])g(id).oninput=()=>{state.settingsDirty=true;};
+  g('pay_add').onclick=()=>{
+    if(!g('pay_amount').reportValidity()||!g('pay_date').reportValidity())return;
+    const id=crypto.randomUUID(),r={date:g('pay_date').value,month:g('pay_period').value,kind:g('pay_kind').value,method:g('pay_method').value,amountCents:WorklogProfile.money(Number(g('pay_amount').value))};
+    const payments={...DB.payments,[id]:r};
+    if(!WorklogProfile.validPayments(payments)){g('pay_error').textContent='Проверьте дату, месяц и сумму.';return;}
+    if(saveDB({...DB,version:2,profile:DB.profile||WorklogProfile.defaults(DB.settings),payments})){state.settingsDirty=false;render();toast('Выплата учтена');}
+  };
+  document.querySelectorAll('[data-payment-remove]').forEach(button=>button.onclick=async()=>{
+    if(await confirmModal('Удалить выплату?','Она перестанет вычитаться из остатка.','Удалить')){const payments={...DB.payments};delete payments[button.dataset.paymentRemove];if(saveDB({...DB,payments}))render();}
+  });
+}

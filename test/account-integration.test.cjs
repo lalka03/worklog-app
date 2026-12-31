@@ -87,7 +87,7 @@ function appHarness({remembered=null,native=false,renewOffline=false,clearFails=
     if(path.startsWith('/admin/users/') && path.endsWith('/reset')) return respond(await resetResponses.get(path.split('/')[3]));
     assert.fail(`Unexpected path: ${path}`);
   };
-  const ctx=vm.createContext({WorklogAccounts:accounts,WorklogApi,WorklogSync:require('../sync.js'),
+  const ctx=vm.createContext({WorklogProfile:require('../work-profile.js'),structuredClone,crypto:require('node:crypto').webcrypto,WorklogAccounts:accounts,WorklogApi,WorklogSync:require('../sync.js'),
     document:{getElementById:element,querySelectorAll:()=>[],createElement:makeElement,addEventListener:(name,fn)=>events.set(name,fn)},
     window:{scrollTo(){},addEventListener:(name,fn)=>events.set(name,fn),...(native?{Capacitor:{isNativePlatform:()=>true,isPluginAvailable:name=>name==='RememberedSession',Plugins:{RememberedSession:{
       get:async()=>typeof remembered==="object" && remembered?remembered:{token:remembered},set:async record=>{remembered=record;},clear:async()=>{if(clearFails) throw new Error('storage unavailable');remembered=null;}
@@ -95,6 +95,7 @@ function appHarness({remembered=null,native=false,renewOffline=false,clearFails=
     localStorage:{getItem:k=>cached.get(k)||null,setItem:(k,v)=>cached.set(k,v),removeItem:k=>cached.delete(k)},
     setTimeout:fn=>{timers.set(++timerId,fn);return timerId;},clearTimeout:id=>timers.delete(id),console});
   const source=html.match(/<script>\s*([\s\S]*?)<\/script>/)[1];
+  vm.runInContext(fs.readFileSync('work-profile-ui.js','utf8'),ctx);
   vm.runInContext(source.replace(/\(function init\(\)\{[\s\S]*?\}\)\(\);\s*$/, '')+'\nconst originalRender=render; render=()=>{}; toast=()=>{};',ctx);
   const run=code=>vm.runInContext(code,ctx);
   return {controls,deferred,record:()=>remembered,fire:async name=>{
@@ -104,6 +105,43 @@ function appHarness({remembered=null,native=false,renewOffline=false,clearFails=
     login:(name,keep=false)=>run(`(async()=>bindAccount(await api.login('${name}@example.test','sample-password',${keep})))()`),
     logout:()=>run("document.getElementById('btnLogout').onclick()")};
 }
+
+test('quick add after midnight uses the previous second shift start date',()=>{
+  const h=appHarness();
+  h.run("DB.settings={...DEFAULT_SETTINGS,anchor:'2026-11-13'}");
+  assert.equal(h.run("ymd(workDate(new Date(2026,10,17,2,0)))"),'2026-11-16');
+  assert.equal(h.run("ymd(workDate(new Date(2026,10,17,0,0)))"),'2026-11-16');
+  assert.equal(h.run("ymd(workDate(new Date(2026,10,17,5,59)))"),'2026-11-16');
+  assert.equal(h.run("ymd(workDate(new Date(2026,10,17,6,0)))"),'2026-11-17');
+  assert.equal(h.run("ymd(workDate(new Date(2026,10,17,23,59)))"),'2026-11-17');
+});
+
+test('quick add retains today when yesterday was first shift or a day off',()=>{
+  const h=appHarness();
+  assert.equal(h.run("ymd(workDate(new Date(2026,10,14,2)))"),'2026-11-14');
+  assert.equal(h.run("ymd(workDate(new Date(2026,10,20,2)))"),'2026-11-20');
+});
+
+test('quick add handles month year leap day and local daylight saving boundaries',()=>{
+  const h=appHarness();
+  for(const [year,month,day,anchor,expected] of [
+    [2026,11,1,'2026-10-28','2026-10-31'],
+    [2027,1,1,'2026-12-28','2026-12-31'],
+    [2028,3,1,'2028-02-26','2028-02-29'],
+    [2026,3,30,'2026-03-26','2026-03-29']
+  ]){
+    assert.equal(h.run(`ymd(workDate(new Date(${year},${month-1},${day},2),{...DEFAULT_SETTINGS,anchor:'${anchor}'}))`),expected);
+  }
+});
+
+test('quick add follows the account schedule and uses workDate at click time',()=>{
+  const h=appHarness();
+  assert.equal(h.run("ymd(workDate(new Date(2026,10,17,2),{...DEFAULT_SETTINGS,anchor:'2026-11-15',p1:1,p2:1,p3:1}))"),'2026-11-16');
+  h.run("workDate=()=>new Date(2026,10,16);document.getElementById('btnAddToday').onclick()");
+  assert.equal(h.run('state.editDate'),'2026-11-16');
+  h.run("workDate=()=>new Date(2026,10,17);document.getElementById('btnAddToday').onclick()");
+  assert.equal(h.run('state.editDate'),'2026-11-17');
+});
 
 test('Android login offers unchecked remember option, browser and registration do not',()=>{
   const h=appHarness({native:true});
@@ -303,7 +341,7 @@ test('test_login_without_invite_allowed_only_existing',async()=>{
 
 test('test_no_firebase_scripts_or_calls', async()=>{
   const paths=[...html.matchAll(/<script[^>]+src="([^"]+)"/g)].map(match=>match[1]);
-  assert.deepEqual(paths,['account.js','api.js','sync.js']);
+  assert.deepEqual(paths,['work-profile.js','work-profile-ui.js','account.js','api.js','sync.js']);
   const h=appHarness();
   await h.login('alpha');
   assert.deepEqual(h.calls.map(call=>call.path),['/auth/login','/me/worklog']);

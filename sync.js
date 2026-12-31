@@ -9,7 +9,7 @@
   const copy = value=>JSON.parse(JSON.stringify(value));
   const validRevision = value=>Number.isSafeInteger(value) && value>=0;
   const mutationId = ()=>Array.from(crypto.getRandomValues(new Uint8Array(16)), byte=>byte.toString(16).padStart(2,'0')).join('');
-  const snapshot = ({settings,days})=>copy({version:1,settings,days});
+  const snapshot = data=>copy(data.version===2?{version:2,settings:data.settings,days:data.days,profile:data.profile,payments:data.payments}:{version:1,settings:data.settings,days:data.days});
   const errorCode = error=>error?.code || 'network';
 
   function sameSnapshot(left,right){
@@ -92,8 +92,7 @@
 
     function edit(data){
       if(closed || cacheUnsafe) return false;
-      const {version,settings,days}=data;
-      if(!accounts.validateWorklog({version,settings,days})){setError('invalid_worklog'); return false;}
+      if(!accounts.validateWorklog(data)){setError('invalid_worklog'); return false;}
       const local=snapshot(data);
       const conflict=stored.conflict;
       if(conflict && !conflict.resolved) return save({data:local,conflict:{...conflict,local}});

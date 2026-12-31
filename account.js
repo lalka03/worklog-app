@@ -41,6 +41,11 @@
   }
 
   function validateWorklog(data){
+    if(data?.version===2){
+      const profile=typeof module==='object'&&module.exports?require('./work-profile.js'):globalThis.WorklogProfile;
+      const base=profile?.legacyBase(data);
+      return !!base&&validateWorklog(base)&&Object.values(data.days).every(day=>day.tariffSettings===undefined||validateWorklog({version:1,settings:day.tariffSettings,days:{}}))&&new TextEncoder().encode(JSON.stringify(data)).length<=512*1024;
+    }
     if(!exact(data,['version','settings','days']) || data.version!==1 || !record(data.days)) return false;
     const {settings,days}=data;
     const numericSettings=['p1','p2','p3','th1','th2','coef'];
