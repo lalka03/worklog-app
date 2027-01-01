@@ -90,7 +90,9 @@ test('workflow tests the Yandex branch and signs only a manual release from that
   assert.match(release, /if:.*github\.event_name == 'workflow_dispatch'.*refs\/heads\/main.*refs\/heads\/worklog-ui-test/);
   assert.match(release, /needs: test/);
   assert.match(release, /WORKLOG_API_BASE_URL:.*vars\.WORKLOG_API_BASE_URL[\s\S]*node scripts\/stage-pilot-assets\.cjs[\s\S]*assembleRelease/);
-  assert.match(release, /name: WorklogYandexTest-release/);
+  assert.match(release, /WORKLOG_BUILD_BRANCH:.*github\.ref_name[\s\S]*node scripts\/configure-android-channel\.cjs[\s\S]*npx cap add android/);
+  assert.match(release, /name:.*steps\.android-channel\.outputs\.artifact_name/);
+  assert.match(release, /Verify APK identity and signature[\s\S]*aapt[\s\S]*EXPECTED_APP_ID[\s\S]*EXPECTED_APP_NAME[\s\S]*apksigner/);
 });
 
 test('native staging installs Android Keystore plugin and activity in the immutable pilot package',t=>{

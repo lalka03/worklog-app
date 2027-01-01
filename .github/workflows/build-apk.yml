@@ -48,6 +48,12 @@ jobs:
         with:
           node-version: 20
 
+      - name: Select Android identity from branch
+        id: android-channel
+        env:
+          WORKLOG_BUILD_BRANCH: ${{ github.ref_name }}
+        run: node scripts/configure-android-channel.cjs
+
       - name: Prepare web assets
         env:
           WORKLOG_API_BASE_URL: ${{ vars.WORKLOG_API_BASE_URL }}
@@ -114,10 +120,21 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleRelease
 
+      - name: Verify APK identity and signature
+        env:
+          EXPECTED_APP_ID: ${{ steps.android-channel.outputs.app_id }}
+          EXPECTED_APP_NAME: ${{ steps.android-channel.outputs.app_name }}
+        run: |
+          APK=android/app/build/outputs/apk/release/app-release.apk
+          BADGING="$("$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging "$APK")"
+          printf '%s\n' "$BADGING" | grep -F "package: name='$EXPECTED_APP_ID' "
+          printf '%s\n' "$BADGING" | grep -F "application-label:'$EXPECTED_APP_NAME'"
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose "$APK"
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: WorklogYandexTest-release
+          name: ${{ steps.android-channel.outputs.artifact_name }}
           path: android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
 

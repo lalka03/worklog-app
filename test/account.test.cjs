@@ -26,7 +26,7 @@ test('administrator summaries include employees even with no records', () => {
     {uid:'b',email:'two@example.test',days:[],settings:{}}
   ]);
 });
-test('test Android package is distinct from the installed production app', () => {
+test('checked-in Android identity preserves the installed primary app; workflow selects sandbox', () => {
   const config = JSON.parse(fs.readFileSync('capacitor.config.json','utf8'));
   assert.equal(config.appId, 'com.worklog.app.yandex.test');
   assert.equal(config.appName, 'Worklog Yandex Test');
