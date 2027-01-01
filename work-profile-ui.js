@@ -20,6 +20,9 @@ function setupCheck(id,label,value){return `<label class="checkbox-row"><input t
 function setupChoices(id,label,options,value){
   return `<fieldset class="choice-cards" style="border:0;padding:0"><legend>${label}</legend>${options.map(([v,title,hint])=>`<label class="choice-card"><input type="radio" name="${id}" value="${v}" ${v===value?'checked':''}><span><b>${title}</b>${hint?`<small>${hint}</small>`:''}</span></label>`).join('')}</fieldset>`;
 }
+function configuredRateCount(rates){
+  return Math.max(3,...Object.keys(rates||{}).map(Number).filter(Number.isFinite));
+}
 function renderWorkSetup(app){
   const {step,draft:p}=state.setup;
   const pages=['Как вам платят','Ваш график','Доплаты','Когда приходят деньги'];
@@ -28,7 +31,7 @@ function renderWorkSetup(app){
   let content='';
   if(step===0){
     content=setupChoices('guide_mode','Как начисляют заработок?',[['route','За часы по числу рейсов','Количество рейсов выбирает часовую ставку'],['hourly','За каждый час','Одна часовая ставка'],['shift','За смену','Фиксированная сумма за выход'],['trip','За рейсы','Число рейсов × цена']],p.mode);
-    if(p.mode==='route') content+='<p class="muted">Число рейсов за всю смену определяет цену каждого отработанного часа. Это не оплата за каждый рейс.</p>'+[1,2,3].map(n=>profileInput('guide_rate'+n,n+' рейс(а) за смену — ₽/ч',p.rates[n],'number','min="0" max="10000000" step="0.01"')).join('');
+    if(p.mode==='route') { const count=configuredRateCount(p.rates); content+='<p class="muted">Число рейсов за всю смену определяет цену каждого отработанного часа. Это не оплата за каждый рейс.</p>'+profileInput('guide_rate_count','Сколько вариантов количества рейсов',count,'number','min="3" max="1000" step="1"')+[...Array(count)].map((_,i)=>{const n=i+1;return profileInput('guide_rate'+n,n+' рейс(а) за смену — ₽/ч',p.rates[n]??0,'number','min="0" max="10000000" step="0.01"');}).join(''); }
     if(p.mode==='hourly') content+=profileInput('guide_hourly','Ставка, ₽ за час',p.hourlyRate,'number','min="0" max="10000000" step="0.01"');
     if(p.mode==='shift') content+=profileInput('guide_shift','Сумма за смену, ₽',p.shiftRate,'number','min="0" max="10000000" step="0.01"')+'<p class="muted">Для учёта достаточно отметить «Смена отработана». Часы необязательны.</p>';
     if(p.mode==='trip') content+=setupChoices('guide_trip_pricing','Все рейсы стоят одинаково?',[['fixed','Да, одна цена'],['individual','Нет, цены отличаются']],p.tripPricingMode||'fixed')+profileInput('guide_trip_rate','Цена одного рейса, ₽',p.tripRate??250,'number','min="0" max="10000000" step="0.01"')+'<p class="muted">Часы в этой модели не влияют на заработок.</p>';
@@ -44,7 +47,7 @@ function renderWorkSetup(app){
   app.innerHTML=`<div class="card"><div class="muted">${step+1} / 4</div><h2>${pages[step]}</h2>${content}<p role="alert" id="guide_error"></p><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="guide_back">${step?'Назад':'Позже'}</button><button class="btn primary" id="guide_next">${step===3?'Сохранить профиль':'Далее'}</button><button class="btn" id="guide_cancel">Отменить настройку</button></div></div>`;
   const get=id=>document.getElementById(id);
   function collect(){
-    if(step===0){p.mode=app.querySelector('input[name="guide_mode"]:checked')?.value||p.mode;if(p.mode==='route')for(const n of [1,2,3])p.rates[n]=Number(get('guide_rate'+n)?.value??p.rates[n]);if(get('guide_hourly'))p.hourlyRate=Number(get('guide_hourly').value);if(get('guide_shift'))p.shiftRate=Number(get('guide_shift').value);p.tripPricingMode=app.querySelector('input[name="guide_trip_pricing"]:checked')?.value||p.tripPricingMode||'fixed';if(get('guide_trip_rate'))p.tripRate=Number(get('guide_trip_rate').value);}
+    if(step===0){p.mode=app.querySelector('input[name="guide_mode"]:checked')?.value||p.mode;if(p.mode==='route'){const count=Math.max(3,Math.min(1000,Math.floor(Number(get('guide_rate_count')?.value||configuredRateCount(p.rates)))));for(const key of Object.keys(p.rates))if(Number(key)>count)delete p.rates[key];for(let n=1;n<=count;n++)p.rates[n]=Number(get('guide_rate'+n)?.value??p.rates[n]??0);}if(get('guide_hourly'))p.hourlyRate=Number(get('guide_hourly').value);if(get('guide_shift'))p.shiftRate=Number(get('guide_shift').value);p.tripPricingMode=app.querySelector('input[name="guide_trip_pricing"]:checked')?.value||p.tripPricingMode||'fixed';if(get('guide_trip_rate'))p.tripRate=Number(get('guide_trip_rate').value);}
     if(step===1){p.schedule=get('guide_schedule').value;if(get('guide_work')){p.workDays=Number(get('guide_work').value);p.offDays=Number(get('guide_off').value);p.anchor=get('guide_anchor').value;}}
     if(step===2){p.overtimeEnabled=get('guide_ot').checked;p.overtimeRate=Number(get('guide_otrate').value);p.waitingEnabled=get('guide_wait').checked;p.waitingRate=Number(get('guide_waitrate').value);p.waitingMode=get('guide_waitmode').value;p.th1=Number(get('guide_th1').value);p.th2=Number(get('guide_th2').value);p.hourlyRate=Number(get('guide_waitbase').value);}
     if(step===3){p.salaryDay=Number(get('guide_salary').value);p.advanceDay=Number(get('guide_advance').value);p.balanceMethod=get('guide_balance').value;}

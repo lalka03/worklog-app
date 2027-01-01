@@ -12,6 +12,13 @@ const document=()=>({version:2,settings:structuredClone(settings),days:{'2026-12
 test('one/two/three trips select hourly rate for all hours, never multiply trip count',()=>{
   for(const [route,result] of [[1,224000],[2,257600],[3,280000]])assert.equal(P.calculate(entry(undefined,{route})).baseCents,result);
 });
+test('route model accepts a sequential tariff table larger than three options and rejects a missing step',()=>{
+  const p={...profile(),rates:{1:280,2:322,3:350,4:380,5:410}};
+  assert.equal(P.validProfile(p),true);
+  assert.equal(P.calculate(entry(p,{route:5,hours:10})).baseCents,410000);
+  assert.throws(()=>P.calculate(entry(p,{route:6,hours:10})),/нет ставки/);
+  assert.equal(P.validProfile({...p,rates:{1:280,2:322,4:380}}),false);
+});
 test('per-trip mode ignores hours and supports fixed or individual trip prices',()=>{
   const fixed={...profile(),mode:'trip',tripPricingMode:'fixed',tripRate:250};
   assert.equal(P.calculate(entry(fixed,{hours:0,route:10})).baseCents,250000);

@@ -54,6 +54,22 @@ class ProfileApiTest(unittest.TestCase):
         with self.assertRaises(DomainError):
             self.api.put_worklog(self.user, data, 1, 'classic-tariff-002')
 
+    def test_sequential_route_tariffs_support_more_than_three_options(self):
+        data = self.data()
+        data['profile']['mode'] = 'route'
+        data['profile']['rates'] = {str(n): n * 100 for n in range(1, 6)}
+        data['days']['2026-12-31']['entry']['route'] = 5
+        data['days']['2026-12-31']['entry']['tariff']['mode'] = 'route'
+        data['days']['2026-12-31']['entry']['tariff']['rates'] = dict(data['profile']['rates'])
+        self.api.put_worklog(self.user, data, 0, 'route-table-001')
+        self.assertEqual(self.api.get_worklog(self.user)['data'], data)
+
+        invalid = self.data()
+        invalid['profile']['mode'] = 'route'
+        invalid['profile']['rates'] = {'1': 100, '2': 200, '4': 400}
+        with self.assertRaises(DomainError):
+            self.api.put_worklog(self.user, invalid, 1, 'route-table-002')
+
 
 if __name__ == '__main__':
     unittest.main()

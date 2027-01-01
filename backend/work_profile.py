@@ -30,7 +30,12 @@ def valid_month(value):
 
 
 def rates(value):
-    return exact(value, "1 2 3") and all(number(v) for v in value.values())
+    if not isinstance(value, dict):
+        return False
+    keys = sorted(value, key=lambda item: int(item) if isinstance(item, str) and item.isdigit() else 10**9)
+    return (3 <= len(keys) <= 1000
+            and all(key == str(index + 1) for index, key in enumerate(keys))
+            and all(number(v) for v in value.values()))
 
 
 def valid_profile(p):

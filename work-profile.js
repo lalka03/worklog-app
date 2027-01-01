@@ -11,6 +11,12 @@
   const day=v=>typeof v==='string'&&/^[1-9]\d{3}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v+'T00:00:00Z'))&&new Date(v+'T00:00:00Z').toISOString().slice(0,10)===v;
   const month=v=>typeof v==='string'&&/^[1-9]\d{3}-(?:0[1-9]|1[0-2])$/.test(v);
   const money=n=>Math.round((n+Number.EPSILON)*100);
+  function validRates(rates){
+    if(!obj(rates)) return false;
+    const keys=Object.keys(rates).sort((a,b)=>Number(a)-Number(b));
+    if(keys.length<3||keys.length>1000||keys.some((key,index)=>key!==String(index+1))) return false;
+    return keys.every(key=>num(rates[key]));
+  }
   function defaults(settings){
     return {mode:'route',schedule:'legacy',workDays:6,offDays:3,anchor:settings.anchor,
       hourlyRate:settings.rates[1],shiftRate:3000,rates:{...settings.rates},
@@ -24,7 +30,7 @@
       ['route','hourly','shift','trip'].includes(p.mode)&&['legacy','cycle','manual'].includes(p.schedule)&&
       integer(p.workDays,366)&&p.workDays>0&&integer(p.offDays,366)&&day(p.anchor)&&
       ['hourlyRate','shiftRate','overtimeRate','waitingRate'].every(k=>num(p[k]))&&
-      exact(p.rates,['1','2','3'])&&Object.values(p.rates).every(v=>num(v))&&
+      validRates(p.rates)&&
       (!Object.hasOwn(p,'tripPricingMode')||['fixed','individual'].includes(p.tripPricingMode))&&(!Object.hasOwn(p,'tripRate')||num(p.tripRate))&&
       ['overtimeEnabled','waitingEnabled','onboarded'].every(k=>typeof p[k]==='boolean')&&
       ['departure','hours'].includes(p.waitingMode)&&num(p.th1,24)&&num(p.th2,24)&&
@@ -41,7 +47,7 @@
     return obj(t)&&Object.keys(t).every(k=>keys.includes(k))&&keys.filter(k=>!['tripPricingMode','tripRate'].includes(k)).every(k=>Object.hasOwn(t,k))&&
       ['none','hours','departure'].includes(t.waitingMode)&&num(t.th1,24)&&num(t.th2,24)&&
       ['route','hourly','shift','trip'].includes(t.mode)&&['hourlyRate','shiftRate','overtimeRate','waitingRate'].every(k=>num(t[k]))&&
-      exact(t.rates,['1','2','3'])&&Object.values(t.rates).every(v=>num(v))&&
+      validRates(t.rates)&&
       (!Object.hasOwn(t,'tripPricingMode')||['fixed','individual'].includes(t.tripPricingMode))&&(!Object.hasOwn(t,'tripRate')||num(t.tripRate));
   }
   function validEntry(e){
@@ -74,6 +80,7 @@
     if(!validEntry(e)) throw new Error('Проверьте часы: сумма за сутки не должна превышать 24.');
     if(!e.done) return {baseCents:0,overtimeCents:0,waitingCents:0,totalCents:0,hours:0,rate:0};
     const t=e.tariff,rate=t.mode==='route'?t.rates[e.route]:t.hourlyRate;
+    if(t.mode==='route' && !num(rate)) throw new Error('Для такого количества рейсов нет ставки. Добавьте её в настройках.');
     let baseCents;
     if(t.mode==='shift') baseCents=money(t.shiftRate);
     else if(t.mode==='trip'){
