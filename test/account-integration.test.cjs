@@ -273,6 +273,53 @@ test('home progress uses scheduled workdays and counts side-work days separately
   assert.match(result[1],/Подработка: 1/);
   assert.doesNotMatch(result[1],/Записей:/);
 });
+test('side work is opt-in on workdays and second side shift is opt-in on days off',()=>{
+  const h=appHarness();
+  h.run("DB.settings={...DEFAULT_SETTINGS,anchor:'2026-12-29',p1:1,p2:1,p3:1}");
+  const workFirst=h.run("renderForm('2026-12-29')");
+  assert.match(workFirst,/id=\"openPodBtn\"/);
+  assert.doesNotMatch(workFirst,/id=\"p1_hours\"/);
+  assert.doesNotMatch(workFirst,/id=\"m_after\"/);
+  h.run("state.podOpen=true");
+  const sideSecond=h.run("renderForm('2026-12-29')");
+  assert.match(sideSecond,/Смена 2/);
+  h.run("DB.settings={...DEFAULT_SETTINGS,anchor:'2026-12-31',p1:1,p2:0,p3:1}");
+  const lastDayWithFirst=h.run("renderForm('2026-12-31')");
+  assert.doesNotMatch(lastDayWithFirst,/id=\"m_after\"/);
+  h.run("state.podOpen=true");
+  assert.match(h.run("renderForm('2026-12-31')"),/id=\"p1_after\"/);
+  h.run("DB.settings={...DEFAULT_SETTINGS,anchor:'2026-12-29',p1:1,p2:1,p3:1}");
+  h.run("state.podOpen=false;state.podSecondOpen=false");
+  const workSecond=h.run("renderForm('2026-12-30')");
+  assert.match(workSecond,/id=\"openPodBtn\"/);
+  assert.doesNotMatch(workSecond,/id=\"p1_after\"/);
+  const dayOff=h.run("renderForm('2026-12-31')");
+  assert.match(dayOff,/Смена 1/);
+  assert.doesNotMatch(dayOff,/id=\"p2_hours\"/);
+  assert.match(dayOff,/id=\"addPodSecondBtn\"/);
+  h.run("state.podSecondOpen=true");
+  const dayOffWithSecond=h.run("renderForm('2026-12-31')");
+  assert.match(dayOffWithSecond,/id=\"p2_hours\"/);
+  assert.match(dayOffWithSecond,/id=\"p2_after\"/);
+});
+test('side-work count is per recorded side shift and carryover is per block',()=>{
+  const h=appHarness();
+  const result=h.run(`(()=>{
+    const data=normalizeRemote({
+      settings:{anchor:'2026-12-01',p1:0,p2:0,p3:1,rates:{1:300,2:322,3:350}},
+      days:{'2026-12-31':{date:'2026-12-31',pod:{
+        s1:{hours:8,route:1,after:false},
+        s2:{hours:10,route:2,after:true}
+      }}}
+    });
+    return [monthSummary(2026,11,data),monthSummary(2027,0,data)];
+  })()`);
+  assert.equal(result[0].podDays,2);
+  assert.equal(result[0].hours,8);
+  assert.equal(result[1].podDays,0);
+  assert.equal(result[1].hours,10);
+  assert.equal(result[1].carryoverDays,1);
+});
 test('test_invite_management_hidden_for_staff',async()=>{
   const h=appHarness();
   await h.login('alpha');

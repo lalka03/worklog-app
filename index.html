@@ -247,7 +247,7 @@ function clearAccount(){
   cancelConfirm?.();
   DB=normalizeRemote();
   const date=today();
-  Object.assign(state,{tab:'home',viewYear:date.getFullYear(),viewMonth:date.getMonth(),editDate:null,settingsDirty:false,setup:null,paymentMonth:null});
+  Object.assign(state,{tab:'home',viewYear:date.getFullYear(),viewMonth:date.getMonth(),editDate:null,settingsDirty:false,setup:null,paymentMonth:null,podOpen:false,podSecondOpen:false});
 }
 async function bindAccount(user){
   clearAccount();
@@ -569,8 +569,8 @@ function monthSchedule(y,m,data=DB){
   return {scheduled:exact?scheduled:null, exact};
 }
 function monthSummary(y, m, data=DB){
-  let total=0, hours=0;
-  const filledKeys=new Set(), podKeys=new Set(), carryoverKeys=new Set();
+  let total=0, hours=0, podShifts=0;
+  const filledKeys=new Set(), carryoverKeys=new Set();
   for(const rec of Object.values(data.days||{})){
     if(!rec || !rec.date) continue;
     const key=rec.date;
@@ -579,18 +579,23 @@ function monthSummary(y, m, data=DB){
     const d=parseYmd(key);
     const isLast=sameDay(d,lastDayOfMonth(d));
     const sourceMonth=d.getFullYear()===y&&d.getMonth()===m;
-    const blocks=[c.mainCalc,c.podCalc?.s1,c.podCalc?.s2].filter(Boolean);
-    const items=blocks.map((block,index)=>{
-      const raw=index===0?rec.main:(index===1?rec.pod?.s1:rec.pod?.s2);
+    const items=[];
+    if(c.mainCalc) items.push({block:c.mainCalc,index:0,raw:rec.main});
+    if(c.podCalc?.s1) items.push({block:c.podCalc.s1,index:1,raw:rec.pod?.s1});
+    if(c.podCalc?.s2) items.push({block:c.podCalc.s2,index:2,raw:rec.pod?.s2});
+    const normalizedItems=items.map(({block,index,raw})=>{
       const active=rec.entry?index===0&&rec.entry.done:!!raw&&Number(raw.hours)>0&&Number(raw.route)>0;
       const acct=accountingMonth(key, block.after && isLast);
       return {block,index,active,accountingHere:acct.y===y&&acct.m===m,carryover:!!block.after&&isLast};
     });
-    for(const item of items){
+    for(const item of normalizedItems){
       const {block,index,active,accountingHere,carryover}=item;
       // The shift was worked on its source date, so it counts toward
       // completion of that month even when its money/hours are carried over.
-      if(sourceMonth&&active){if(index===0) filledKeys.add(key); else podKeys.add(key);}
+      if(sourceMonth&&active){
+        if(index===0) filledKeys.add(key);
+        else podShifts++;
+      }
       if(!accountingHere) continue;
       total += block.earned+block.waitR;
       hours += block.hours;
@@ -598,10 +603,10 @@ function monthSummary(y, m, data=DB){
     }
   }
   const plan=monthSchedule(y,m,data);
-  return {total:round2(total), hours:round2(hours), filled:filledKeys.size, podDays:podKeys.size,
+  return {total:round2(total), hours:round2(hours), filled:filledKeys.size, podDays:podShifts, podShifts,
     carryoverDays:carryoverKeys.size, scheduledDays:plan.scheduled, exactSchedule:plan.exact, days:daysInMonth(y,m)};
 }
-let state = { tab: 'home', viewYear: today().getFullYear(), viewMonth: today().getMonth(), editDate: null, settingsDirty:false };
+let state = { tab: 'home', viewYear: today().getFullYear(), viewMonth: today().getMonth(), editDate: null, settingsDirty:false, podOpen:false, podSecondOpen:false };
 function newEmployeeView(){return {uid:null,year:today().getFullYear(),month:today().getMonth(),date:null,mode:'calendar'};}
 let employeeView = newEmployeeView(), employeesLoading = false, employeesError = '';
 function toast(msg){
@@ -643,7 +648,10 @@ document.getElementById('nav').addEventListener('click', e=>{
   if(b) setTab(b.dataset.tab);
 });
 document.getElementById('btnAddToday').onclick = () => {
-  state.editDate = ymd(workDate());
+  const dateStr=ymd(workDate()), rec=DB.days[dateStr];
+  state.editDate = dateStr;
+  state.podOpen=!!(rec?.pod?.s1?.hours || rec?.pod?.s2?.hours);
+  state.podSecondOpen=!!(rec?.pod?.s2?.hours);
   render();
 };
 function renderLogin(app){
@@ -1208,7 +1216,13 @@ function bindHome(){
   document.getElementById('prevM').onclick=()=>{ let m=state.viewMonth-1, y=state.viewYear; if(m<0){m=11;y--;} state.viewMonth=m; state.viewYear=y; render(); };
   document.getElementById('nextM').onclick=()=>{ let m=state.viewMonth+1, y=state.viewYear; if(m>11){m=0;y++;} state.viewMonth=m; state.viewYear=y; render(); };
   document.querySelectorAll('.day-item[data-date]').forEach(el=>{
-    el.onclick=()=>{ state.editDate=el.dataset.date; render(); };
+    el.onclick=()=>{
+      const dateStr=el.dataset.date, rec=DB.days[dateStr];
+      state.editDate=dateStr;
+      state.podOpen=!!(rec?.pod?.s1?.hours || rec?.pod?.s2?.hours);
+      state.podSecondOpen=!!(rec?.pod?.s2?.hours);
+      render();
+    };
   });
 }
 function renderForm(dateStr){
@@ -1220,6 +1234,9 @@ function renderForm(dateStr){
   const isLast = sameDay(d, lastDayOfMonth(d));
   const m = rec.main||{}, p1 = (rec.pod&&rec.pod.s1)||{}, p2 = (rec.pod&&rec.pod.s2)||{};
   const mirror = isVyh ? 0 : (sh===1?2:1);
+  const hasBlock = block => !!block && (Number(block.hours)>0 || !!block.route || !!block.departure);
+  const podOpen = isVyh || state.podOpen || hasBlock(p1) || hasBlock(p2);
+  const podSecondOpen = isVyh && (state.podSecondOpen || hasBlock(p2));
   let mainHtml='';
   if(!isVyh){
     mainHtml = `
@@ -1239,24 +1256,30 @@ function renderForm(dateStr){
         ${fieldHours('p1_hours', p1.hours)}
         ${fieldRoute('p1_route', p1.route)}
         ${fieldDeparture('p1_dep', p1.departure)}
-        ${isLast ? fieldAfter('p1_after', p1.after) : ''}
-      </div>
-      <div class="card">
-        <h2>Подработка <span class="badge s2">Смена 2</span></h2>
-        ${fieldHours('p2_hours', p2.hours)}
-        ${fieldRoute('p2_route', p2.route)}
-        ${fieldDeparture('p2_dep', p2.departure)}
-        ${isLast ? fieldAfter('p2_after', p2.after) : ''}
       </div>`;
-  } else {
+    if(podSecondOpen){
+      podHtml += `
+        <div class="card">
+          <h2>Подработка <span class="badge s2">Смена 2</span></h2>
+          ${fieldHours('p2_hours', p2.hours)}
+          ${fieldRoute('p2_route', p2.route)}
+          ${fieldDeparture('p2_dep', p2.departure)}
+          ${isLast ? fieldAfter('p2_after', p2.after) : ''}
+        </div>`;
+    } else {
+      podHtml += `<button class="btn ghost" id="addPodSecondBtn" type="button" style="width:100%; margin-bottom:16px;">+ Добавить подработку 2-й смены</button>`;
+    }
+  } else if(podOpen){
     podHtml = `
       <div class="card">
-        <h2>Подработка <span class="badge s2">${shiftLabel(mirror)}</span></h2>
+        <h2>Подработка <span class="badge ${mirror===1?'s1':'s2'}">${shiftLabel(mirror)}</span></h2>
         ${fieldHours('p1_hours', p1.hours)}
         ${fieldRoute('p1_route', p1.route)}
         ${fieldDeparture('p1_dep', p1.departure)}
         ${(isLast && mirror===2) ? fieldAfter('p1_after', p1.after) : ''}
       </div>`;
+  } else {
+    podHtml = `<button class="btn ghost" id="openPodBtn" type="button" style="width:100%; margin-bottom:16px;">+ Подработка</button>`;
   }
   return `
     <div style="display:flex; gap:8px; margin-bottom:16px;">
@@ -1299,6 +1322,17 @@ function bindForm(){
       if(saveDB({...DB,days})){state.editDate=null; render(); toast('День очищен');}
     }
   };
+  const openPod=document.getElementById('openPodBtn');
+  if(openPod) openPod.onclick=()=>{state.podOpen=true;render();};
+  const addPodSecond=document.getElementById('addPodSecondBtn');
+  if(addPodSecond) addPodSecond.onclick=()=>{
+    if(!Number(document.getElementById('p1_hours')?.value) || !readSeg('p1_route')){
+      toast('Сначала заполните подработку 1-й смены');
+      return;
+    }
+    state.podSecondOpen=true;
+    render();
+  };
   document.querySelectorAll('.segmented').forEach(seg=>{
     seg.addEventListener('click', e=>{
       const b=e.target.closest('button[data-v]'); if(!b) return;
@@ -1324,13 +1358,16 @@ function collectForm(){
   else if(DB.profile) obj.tariffSettings={...DB.settings,rates:{...DB.profile.rates},th1:DB.profile.th1,th2:DB.profile.th2};
   const g=id=>document.getElementById(id);
   if(!isVyh){
-    obj.main.hours=g('m_hours').value; obj.main.route=readSeg('m_route'); obj.main.departure=g('m_dep').value;
+    const hours=g('m_hours'), dep=g('m_dep');
+    obj.main.hours=hours?.value||''; obj.main.route=readSeg('m_route'); obj.main.departure=dep?.value||'';
     if(g('m_after')) obj.main.after=g('m_after').checked;
   }
-  obj.pod.s1.hours=g('p1_hours').value; obj.pod.s1.route=readSeg('p1_route'); obj.pod.s1.departure=g('p1_dep').value;
+  const p1Hours=g('p1_hours'), p1Dep=g('p1_dep');
+  obj.pod.s1.hours=p1Hours?.value||''; obj.pod.s1.route=readSeg('p1_route'); obj.pod.s1.departure=p1Dep?.value||'';
   if(g('p1_after')) obj.pod.s1.after=g('p1_after').checked;
   if(isVyh){
-    obj.pod.s2.hours=g('p2_hours').value; obj.pod.s2.route=readSeg('p2_route'); obj.pod.s2.departure=g('p2_dep').value;
+    const p2Hours=g('p2_hours'), p2Dep=g('p2_dep');
+    obj.pod.s2.hours=p2Hours?.value||''; obj.pod.s2.route=readSeg('p2_route'); obj.pod.s2.departure=p2Dep?.value||'';
     if(g('p2_after')) obj.pod.s2.after=g('p2_after').checked;
   }
   return obj;
