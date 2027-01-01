@@ -168,6 +168,30 @@ class HttpTest(unittest.TestCase):
         self.assertEqual(registered["user"]["role"], "employee")
         self.assertNotEqual(registered["user"]["uid"], self.admin.uid)
 
+    def test_profile_v2_survives_real_http_handler_with_historical_days(self):
+        legacy = snapshot()
+        profile = {
+            "mode": "route", "schedule": "legacy", "workDays": 6, "offDays": 3,
+            "anchor": "2026-11-13", "hourlyRate": 280, "shiftRate": 3000,
+            "rates": {"1": 280, "2": 322, "3": 350}, "tripPricingMode": "fixed", "tripRate": 250,
+            "overtimeEnabled": False, "overtimeRate": 0, "waitingEnabled": True,
+            "waitingRate": 0, "waitingMode": "departure", "th1": 3, "th2": 13,
+            "salaryDay": 13, "advanceDay": 28, "balanceMethod": "cash", "onboarded": True,
+        }
+        data = {**legacy, "version": 2, "profile": profile, "payments": {}}
+        body = {"data": data, "expectedRevision": 0, "mutationId": "profile-v2-save"}
+        self.assert_reply(self.request("PUT", "/me/worklog", body, token=STAFF_TOKEN), 200)
+        self.assert_reply(self.request("GET", "/me/worklog", token=STAFF_TOKEN), 200,
+                          {"data": data, "revision": 1})
+        self.assert_reply(self.request("GET", "/me/worklog", token=ADMIN_TOKEN), 200,
+                          {"data": None, "revision": 0})
+        invalid = {**data, "profile": {**profile, "shiftRate": -1}}
+        self.assert_reply(self.request("PUT", "/me/worklog", {
+            "data": invalid, "expectedRevision": 1, "mutationId": "profile-v2-invalid",
+        }, token=STAFF_TOKEN), 422, {"error": "invalid_worklog"})
+        self.assert_reply(self.request("GET", "/me/worklog", token=STAFF_TOKEN), 200,
+                          {"data": data, "revision": 1})
+
     def test_invite_list_never_discloses_code(self):
         created = self.assert_reply(self.request("POST", "/admin/invites", {}, token=ADMIN_TOKEN), 200)
         response = self.request("GET", "/admin/invites", token=ADMIN_TOKEN)

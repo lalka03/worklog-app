@@ -462,8 +462,8 @@
         finally {if(tokens) await revoke(tokens.accessToken);}
       },
       getWorklog:()=>authorized('/me/worklog'),
-      putWorklog:({data:{version, settings, days},expectedRevision,mutationId})=>authorized('/me/worklog',{
-        method:'PUT',body:{data:{version,settings,days},expectedRevision,mutationId}
+      putWorklog:({data:{version, settings, days, profile, payments},expectedRevision,mutationId})=>authorized('/me/worklog',{
+        method:'PUT',body:{data:{version,settings,days,...(version===2?{profile,payments}:{})},expectedRevision,mutationId}
       }),
       employees,
       employee:uid=>authorized('/admin/employees/'+encodeURIComponent(uid)),

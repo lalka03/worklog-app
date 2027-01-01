@@ -9,6 +9,20 @@ const ok = (value) => Response.json(value);
 const error = (status, code) => Response.json({error:code}, {status});
 const deferred = () => { let resolve; const promise = new Promise(value=>{resolve=value;}); return {promise,resolve}; };
 
+test('version-two worklog transport retains profile and payments while excluding local metadata',async()=>{
+  const settings={anchor:'2026-11-13',p1:3,p2:3,p3:3,th1:3,th2:13,coef:1.5,rates:{1:280,2:322,3:350}};
+  const profile=require('../work-profile.js').defaults(settings);
+  const data={version:2,settings,days:{},profile,payments:{'payment-01':{date:'2027-01-13',month:'2026-12',kind:'salary',method:'card',amountCents:10000}}};
+  let uploaded;
+  const api=create({baseUrl,fetch:async(url,options)=>{
+    if(url.endsWith('/login'))return ok(auth('profile'));
+    uploaded=JSON.parse(options.body);return ok({revision:2});
+  }});
+  await api.login(user.email,'synthetic-password');
+  await api.putWorklog({data:{...data,localMetadata:'must not upload'},expectedRevision:1,mutationId:'profile-save'});
+  assert.deepEqual(uploaded,{data,expectedRevision:1,mutationId:'profile-save'});
+});
+
 function protectedStore(initial=null){
   let value=initial;
   return {get:async()=>value,set:async token=>{value=structuredClone(token);},clear:async()=>{value=null;}};
