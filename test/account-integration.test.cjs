@@ -257,6 +257,32 @@ test('home month summary follows an explicit last-day carryover like totals',()=
   assert.match(result[2],/Заработано за месяц[\s\S]*0,00 ₽/);
   assert.match(result[3],/Заполнено 0 из \d+ рабочих дней · 0%[\s\S]*Перенос/);
 });
+test('month-end carryover keeps the main shift in December and moves only the side shift',()=>{
+  const h=appHarness();
+  const result=h.run(`(()=>{
+    const data=normalizeRemote({
+      settings:{anchor:'2026-12-01',p1:1,p2:0,p3:1,coef:1.5,th1:3,th2:13,rates:{1:300,2:322,3:350}},
+      days:{'2026-12-31':{date:'2026-12-31',main:{hours:11,route:2,after:false},pod:{
+        s1:{hours:10,route:2,after:true}
+      }}}
+    });
+    return [monthSummary(2026,11,data),monthSummary(2027,0,data),renderHome(data,2026,11),renderHome(data,2027,0)];
+  })()`);
+  assert.equal(result[0].total,3542);
+  assert.equal(result[0].hours,11);
+  assert.equal(result[0].filled,1);
+  assert.equal(result[0].podShifts,1);
+  assert.equal(result[0].carryoverDays,0);
+  assert.equal(result[1].total,4830);
+  assert.equal(result[1].hours,10);
+  assert.equal(result[1].filled,0);
+  assert.equal(result[1].podShifts,0);
+  assert.equal(result[1].carryoverDays,1);
+  assert.match(result[2],/Заполнено 1 из \d+ рабочих дней/);
+  assert.doesNotMatch(result[2],/Перенос/);
+  assert.match(result[3],/Заполнено 0 из \d+ рабочих дней/);
+  assert.match(result[3],/Перенос/);
+});
 test('calendar uses Monday-first whole weeks and one combined amount per date',()=>{
   const h=appHarness();
   const markup=h.run(`(()=>{
