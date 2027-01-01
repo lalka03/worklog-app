@@ -49,8 +49,12 @@
     if(!exact(data,['version','settings','days']) || data.version!==1 || !record(data.days)) return false;
     const {settings,days}=data;
     const numericSettings=['p1','p2','p3','th1','th2','coef'];
-    if(!exact(settings,['anchor','rates',...numericSettings]) || !validDate(settings.anchor) ||
-       !numericSettings.every(key=>validNumber(settings[key],MAX_SETTINGS)) ||
+    const optionalSettings=['sideMode','sideValue'];
+    if(!allowed(settings,['anchor','rates',...numericSettings,...optionalSettings]) ||
+       !numericSettings.every(key=>has(settings,key)&&validNumber(settings[key],MAX_SETTINGS)) ||
+       (has(settings,'sideMode') && !['coefficient','addition'].includes(settings.sideMode)) ||
+       (has(settings,'sideValue') && !validNumber(settings.sideValue,MAX_SETTINGS)) ||
+       !validDate(settings.anchor) ||
        Number(settings.p1)+Number(settings.p2)+Number(settings.p3)<=0 ||
        !exact(settings.rates,['1','2','3']) || !Object.values(settings.rates).every(rate=>validNumber(rate,MAX_RATE))) return false;
     for(const [date,day] of Object.entries(days)){

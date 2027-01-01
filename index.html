@@ -218,7 +218,7 @@
 'use strict';
 const THEME_KEY = 'worklog.theme';
 const DEFAULT_SETTINGS = {
-  th1: 3, th2: 13, coef: 1.5,
+  th1: 3, th2: 13, coef: 1.5, sideMode: 'coefficient', sideValue: 1.5,
   anchor: '2026-11-13',
   p1: 3, p2: 3, p3: 3,
   rates: {1: 280, 2: 322, 3: 350}
@@ -262,6 +262,9 @@ const api=WorklogApi.create({baseUrl:WORKLOG_API_BASE_URL,fetch:(...args)=>fetch
 
 function normalizeRemote(remote){
   const settings={...DEFAULT_SETTINGS,...remote?.settings,rates:{...DEFAULT_SETTINGS.rates,...remote?.settings?.rates}};
+  if(!['coefficient','addition'].includes(settings.sideMode)) settings.sideMode='coefficient';
+  if(!Number.isFinite(Number(settings.sideValue)) || Number(settings.sideValue)<0) settings.sideValue=Number(settings.coef)||DEFAULT_SETTINGS.sideValue;
+  settings.sideValue=Number(settings.sideValue);
   if(remote?.version===2) return {version:2,settings,days:remote.days||{},profile:remote.profile,payments:remote.payments||{}};
   return {version:1,settings,days:remote?.days||{}};
 }
@@ -523,7 +526,10 @@ function calcBlock(block, smena, isPod, s=DB.settings){
   if(!isFinite(hours) || hours<=0) return out;
   if(![1,2,3].includes(route)) return out;
   let rate = Number(s.rates[route]) || 0;
-  if(isPod) rate = round2(rate * (Number(s.coef) || 1));
+  if(isPod){
+    const sideValue=Number(s.sideValue ?? s.coef);
+    rate = s.sideMode==='addition' ? round2(rate + (Number.isFinite(sideValue)?sideValue:0)) : round2(rate * (Number.isFinite(sideValue)?sideValue:1));
+  }
   const earned = round2(hours*rate);
   let waitH=0, waitR=0;
   const depFr = parseTimeToFrac(block.departure);
@@ -956,7 +962,8 @@ function employeeWorklog(row){
   const data=normalizeRemote({settings:row.settings,days:{}});
   const s=data.settings;
   if(!validDate(s.anchor)) s.anchor=DEFAULT_SETTINGS.anchor;
-  for(const key of ['p1','p2','p3','th1','th2','coef']) if(!validNumber(s[key],1e6)) s[key]=DEFAULT_SETTINGS[key];
+  for(const key of ['p1','p2','p3','th1','th2','coef','sideValue']) if(!validNumber(s[key],1e6)) s[key]=DEFAULT_SETTINGS[key];
+  if(!['coefficient','addition'].includes(s.sideMode)) s.sideMode=DEFAULT_SETTINGS.sideMode;
   if(+s.p1 + +s.p2 + +s.p3===0) for(const key of ['p1','p2','p3']) s[key]=DEFAULT_SETTINGS[key];
   for(const key of [1,2,3]) if(!validNumber(s.rates[key],1e9)) s.rates[key]=DEFAULT_SETTINGS.rates[key];
   const cleanBlock=block=>block && validShift(block)?block:null;
@@ -1601,7 +1608,8 @@ function renderSettings(){
         <div class="input-group"><input id="set_th1" type="number" step="0.1" placeholder=" " value="${s.th1}"><label>Порог См.1 (ч)</label></div>
         <div class="input-group"><input id="set_th2" type="number" step="0.1" placeholder=" " value="${s.th2}"><label>Порог См.2 (ч)</label></div>
       </div>
-      <div class="input-group"><input id="set_coef" type="number" step="0.1" placeholder=" " value="${s.coef}"><label>Коэф. подработки</label></div>
+      <label style="display:block;margin-bottom:12px">Как считать подработку<select id="set_side_mode" style="display:block;width:100%;padding:14px;margin-top:8px;font:inherit"><option value="coefficient" ${s.sideMode==='coefficient'?'selected':''}>Коэффициент к ставке</option><option value="addition" ${s.sideMode==='addition'?'selected':''}>Надбавка к ставке, ₽/ч</option></select></label>
+      <div class="input-group"><input id="set_side_value" type="number" step="0.01" min="0" placeholder=" " value="${s.sideValue}"><label id="set_side_value_label">${s.sideMode==='addition'?'Надбавка подработки, ₽/ч':'Коэффициент подработки'}</label></div>
       <button class="btn primary grow" id="set_save" style="width:100%;">Сохранить настройки</button>
     </div>
     </details><div class="card">
@@ -1618,11 +1626,16 @@ function renderSettings(){
 }
 function bindSettings(){
   document.getElementById('profileSetup').onclick=startWorkSetup;
-  document.querySelectorAll('input[id^="set_"]').forEach(input=>input.addEventListener('input',()=>{state.settingsDirty=true;}));
+  document.querySelectorAll('input[id^="set_"],select[id^="set_"]').forEach(input=>input.addEventListener('input',()=>{state.settingsDirty=true;}));
+  document.getElementById('set_side_mode').onchange=event=>{
+    document.getElementById('set_side_value_label').textContent=event.target.value==='addition'?'Надбавка подработки, ₽/ч':'Коэффициент подработки';
+    state.settingsDirty=true;
+  };
   document.getElementById('set_save').onclick=()=>{
     const g=id=>document.getElementById(id);
     const settings = {
-      th1:Number(g('set_th1').value), th2:Number(g('set_th2').value), coef:Number(g('set_coef').value),
+      th1:Number(g('set_th1').value), th2:Number(g('set_th2').value), coef:Number(g('set_side_value').value),
+      sideMode:g('set_side_mode').value, sideValue:Number(g('set_side_value').value),
       anchor:g('set_anchor').value, p1:Number(g('set_p1').value), p2:Number(g('set_p2').value), p3:Number(g('set_p3').value),
       rates:{1:Number(g('set_r1').value), 2:Number(g('set_r2').value), 3:Number(g('set_r3').value)}
     };

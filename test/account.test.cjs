@@ -52,3 +52,10 @@ test('version-one validation accepts legacy decimal strings and bounds server-co
     assert.equal(validateWorklog(altered),false,update.toString());
   }
 });
+
+test('version-one validation accepts optional side-work calculation settings',()=>{
+  const valid={version:1,settings:{anchor:'2024-02-29',p1:3,p2:0,p3:1,th1:3,th2:13,coef:1.5,sideMode:'addition',sideValue:40,rates:{1:280,2:322,3:350}},days:{}};
+  assert.equal(validateWorklog(valid),true);
+  valid.settings.sideMode='unknown';
+  assert.equal(validateWorklog(valid),false);
+});

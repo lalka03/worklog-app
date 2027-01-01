@@ -389,6 +389,13 @@ test('side-work count is per recorded side shift and carryover is per block',()=
   assert.equal(result[1].hours,10);
   assert.equal(result[1].carryoverDays,1);
 });
+test('side-work rate can use a coefficient or a fixed hourly addition',()=>{
+  const h=appHarness();
+  assert.equal(h.run("calcBlock({hours:10,route:1},1,true,{...DEFAULT_SETTINGS,sideMode:'coefficient',sideValue:1.5}).earned"),4200);
+  assert.equal(h.run("calcBlock({hours:10,route:1},1,true,{...DEFAULT_SETTINGS,sideMode:'addition',sideValue:40}).earned"),3200);
+  assert.match(h.run("renderSettings()"),/Как считать подработку/);
+  assert.match(h.run("renderSettings()"),/Надбавка к ставке/);
+});
 test('test_invite_management_hidden_for_staff',async()=>{
   const h=appHarness();
   await h.login('alpha');
