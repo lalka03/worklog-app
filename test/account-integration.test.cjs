@@ -147,7 +147,8 @@ test('Android login offers unchecked remember option, browser and registration d
   const h=appHarness({native:true});
   h.run("renderLogin(document.getElementById('app'))");
   assert.match(h.element('app').innerHTML,/id="loginRemember" type="checkbox"\s*>/);
-  assert.match(h.element('app').innerHTML,/Запомнить меня.*30 дней/);
+  assert.match(h.element('app').innerHTML,/Запомнить меня/);
+  assert.doesNotMatch(h.element('app').innerHTML,/30 дней/);
   h.run("authMode='register';renderLogin(document.getElementById('app'))");
   assert.doesNotMatch(h.element('app').innerHTML,/loginRemember/);
   const web=appHarness();
@@ -256,6 +257,47 @@ test('home month summary follows an explicit last-day carryover like totals',()=
   assert.match(result[2],/Заработано за месяц[\s\S]*0,00 ₽/);
   assert.match(result[3],/Заполнено 0 из \d+ рабочих дней · 0%[\s\S]*Перенос/);
 });
+test('calendar uses Monday-first whole weeks and one combined amount per date',()=>{
+  const h=appHarness();
+  const markup=h.run(`(()=>{
+    const data=normalizeRemote({settings:{...DEFAULT_SETTINGS,anchor:'2026-12-01',p1:1,p2:0,p3:0},days:{
+      '2026-12-01':{date:'2026-12-01',main:{hours:10,route:1},pod:{s1:{hours:2,route:1}}}
+    }});return renderHome(data,2026,11);
+  })()`);
+  assert.match(markup,/Пн[\s\S]*Вт[\s\S]*Ср[\s\S]*Чт[\s\S]*Пт[\s\S]*Сб[\s\S]*Вс/);
+  assert.equal((markup.match(/class="calendar-empty"/g)||[]).length,4);
+  assert.equal((markup.match(/data-date="2026-12-/g)||[]).length,31);
+  const cell=markup.match(/<button[^>]*data-date="2026-12-01"[^>]*>([\s\S]*?)<\/button>/)[1];
+  assert.match(cell,/12 ч/);assert.match(cell,/3640/);
+  assert.equal((cell.match(/class="day-amount"/g)||[]).length,1);
+  assert.doesNotMatch(cell,/Осн:|Подр:|Пн|Вт/);
+});
+
+test('day calculation stays inside a dialog and save is in the persistent action bar',()=>{
+  const h=appHarness();h.run("DB.settings={...DEFAULT_SETTINGS,anchor:'2026-12-01',p1:1,p2:0,p3:0}");
+  const form=h.run("renderForm('2026-12-01')");
+  assert.match(form,/<dialog[^>]+id="earningsDialog"[^>]*>[\s\S]*id="calcBox"[\s\S]*<\/dialog>/);
+  assert.match(form,/<div class="day-savebar">[\s\S]*id="dayEarnings"[\s\S]*id="saveBtn"/);
+  assert.doesNotMatch(form,/<dialog[^>]+\bopen\b/);
+});
+
+test('opening side work keeps typed main shift values in the form draft',()=>{
+  const h=appHarness();h.run("DB.settings={...DEFAULT_SETTINGS,anchor:'2026-12-01',p1:1,p2:0,p3:0};state.editDate='2026-12-01';bindForm()");
+  h.element('m_hours').value='11.5';
+  h.element('m_route').querySelector=()=>({dataset:{v:'2'}});
+  h.element('openPodBtn').onclick();
+  assert.equal(h.run('state.formDraft.main.hours'),'11.5');
+  assert.equal(h.run('state.formDraft.main.route'),'2');
+  assert.match(h.run("renderForm('2026-12-01')"),/value="11.5"/);
+});
+
+test('form draft is cleared on account switch and quick add',async()=>{
+  const h=appHarness();await h.login('alpha');
+  h.run("state.formDraft={date:'2026-12-01',main:{hours:8,route:1}};");
+  await h.logout();assert.equal(h.run('state.formDraft'),null);
+  await h.login('beta');h.run("state.formDraft={date:'2026-12-01',main:{hours:8,route:1}};document.getElementById('btnAddToday').onclick()");
+  assert.equal(h.run('state.formDraft'),null);
+});
 test('home progress uses scheduled workdays and counts side-work days separately',()=>{
   const h=appHarness();
   const result=h.run(`(()=>{
@@ -278,7 +320,8 @@ test('side work is opt-in on workdays and second side shift is opt-in on days of
   h.run("DB.settings={...DEFAULT_SETTINGS,anchor:'2026-12-29',p1:1,p2:1,p3:1}");
   const workFirst=h.run("renderForm('2026-12-29')");
   assert.match(workFirst,/id=\"openPodBtn\"/);
-  assert.doesNotMatch(workFirst,/id=\"p1_hours\"/);
+  assert.match(workFirst,/<dialog[^>]+id="sideWorkDialog"[\s\S]*id="p1_hours"/);
+  assert.doesNotMatch(workFirst,/<dialog[^>]+id="sideWorkDialog"[^>]*\bopen\b/);
   assert.doesNotMatch(workFirst,/id=\"m_after\"/);
   h.run("state.podOpen=true");
   const sideSecond=h.run("renderForm('2026-12-29')");
@@ -343,11 +386,11 @@ test('the employee selection is independent of the personal month and resets on 
   await h.logout();
   assert.equal(h.run('employeeView.uid'),null);
 });
-test('administrator gets the same personal home and add-shift controls plus an employee tab',async()=>{
+test('administrator gets the same personal home with employee navigation hidden',async()=>{
   const h=appHarness();
   await h.login('admin');
   h.run('originalRender()');
-  assert.equal(h.run("document.getElementById('navEmployees').style.display"),'flex');
+  assert.equal(h.run("document.getElementById('navEmployees').style.display"),'none');
   assert.equal(h.run("document.getElementById('btnAddToday').style.display"),'flex');
   assert.match(h.run("document.getElementById('app').innerHTML"),/Заработано за месяц/);
   await h.login('alpha');

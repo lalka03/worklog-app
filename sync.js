@@ -224,7 +224,12 @@
       return true;
     }
 
-    return {load,edit,retryCache,flush:()=>run(flushPending),refresh:()=>run(refreshServer),resolveConflict,close:()=>{closed=true;}};
+    function retryRejected(){
+      if(closed || cacheUnsafe || !stored.pending?.blocked || (stored.conflict && !stored.conflict.resolved) || !canSend() || !accounts.validateWorklog(stored.data)) return false;
+      return save({pending:pending(stored.data,stored.pending.expectedRevision)});
+    }
+
+    return {load,edit,retryCache,retryRejected,flush:()=>run(flushPending),refresh:()=>run(refreshServer),resolveConflict,close:()=>{closed=true;}};
   }
 
   return {create};

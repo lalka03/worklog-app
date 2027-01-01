@@ -17,6 +17,9 @@ function setupSelect(id,label,options,value){
   return `<label style="display:block;margin-bottom:16px">${label}<select id="${id}" style="display:block;width:100%;padding:14px;margin-top:8px;font:inherit">${options.map(([v,t])=>`<option value="${v}" ${v===value?'selected':''}>${t}</option>`).join('')}</select></label>`;
 }
 function setupCheck(id,label,value){return `<label class="checkbox-row"><input type="checkbox" id="${id}" ${value?'checked':''}><span>${label}</span></label>`;}
+function setupChoices(id,label,options,value){
+  return `<fieldset class="choice-cards" style="border:0;padding:0"><legend>${label}</legend>${options.map(([v,title,hint])=>`<label class="choice-card"><input type="radio" name="${id}" value="${v}" ${v===value?'checked':''}><span><b>${title}</b>${hint?`<small>${hint}</small>`:''}</span></label>`).join('')}</fieldset>`;
+}
 function renderWorkSetup(app){
   const {step,draft:p}=state.setup;
   const pages=['Как вам платят','Ваш график','Доплаты','Когда приходят деньги'];
@@ -24,11 +27,11 @@ function renderWorkSetup(app){
   document.getElementById('hSub').textContent=`Шаг ${step+1} из 4`;
   let content='';
   if(step===0){
-    content=setupSelect('guide_mode','За что тебе считают эту смену?',[['route','За часы — ставка зависит от числа рейсов'],['hourly','За часы — обычная ставка'],['shift','Фиксированная сумма за смену'],['trip','За каждый рейс']],p.mode);
+    content=setupChoices('guide_mode','Как начисляют заработок?',[['route','За часы по числу рейсов','Количество рейсов выбирает часовую ставку'],['hourly','За каждый час','Одна часовая ставка'],['shift','За смену','Фиксированная сумма за выход'],['trip','За рейсы','Число рейсов × цена']],p.mode);
     if(p.mode==='route') content+='<p class="muted">Число рейсов за всю смену определяет цену каждого отработанного часа. Это не оплата за каждый рейс.</p>'+[1,2,3].map(n=>profileInput('guide_rate'+n,n+' рейс(а) за смену — ₽/ч',p.rates[n],'number','min="0" max="10000000" step="0.01"')).join('');
     if(p.mode==='hourly') content+=profileInput('guide_hourly','Ставка, ₽ за час',p.hourlyRate,'number','min="0" max="10000000" step="0.01"');
     if(p.mode==='shift') content+=profileInput('guide_shift','Сумма за смену, ₽',p.shiftRate,'number','min="0" max="10000000" step="0.01"')+'<p class="muted">Для учёта достаточно отметить «Смена отработана». Часы необязательны.</p>';
-    if(p.mode==='trip') content+=setupSelect('guide_trip_pricing','Как считать рейсы?',[['fixed','Одна цена за каждый рейс'],['individual','У каждого рейса может быть своя цена']],p.tripPricingMode||'fixed')+profileInput('guide_trip_rate','Цена одного рейса, ₽',p.tripRate||250,'number','min="0" max="10000000" step="0.01"')+'<p class="muted">Часы в этой модели не влияют на заработок.</p>';
+    if(p.mode==='trip') content+=setupChoices('guide_trip_pricing','Все рейсы стоят одинаково?',[['fixed','Да, одна цена'],['individual','Нет, цены отличаются']],p.tripPricingMode||'fixed')+profileInput('guide_trip_rate','Цена одного рейса, ₽',p.tripRate??250,'number','min="0" max="10000000" step="0.01"')+'<p class="muted">Часы в этой модели не влияют на заработок.</p>';
   }
   if(step===1){
     content=setupSelect('guide_schedule','Как чередуется работа',[['legacy','Мой прежний график: смены 1 и 2, затем выходные'],['cycle','Рабочие дни / выходные, в том числе вахта'],['manual','Плавающий график — отмечаю выходы сам']],p.schedule);
@@ -41,19 +44,20 @@ function renderWorkSetup(app){
   app.innerHTML=`<div class="card"><div class="muted">${step+1} / 4</div><h2>${pages[step]}</h2>${content}<p role="alert" id="guide_error"></p><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="guide_back">${step?'Назад':'Позже'}</button><button class="btn primary" id="guide_next">${step===3?'Сохранить профиль':'Далее'}</button><button class="btn" id="guide_cancel">Отменить настройку</button></div></div>`;
   const get=id=>document.getElementById(id);
   function collect(){
-    if(step===0){p.mode=get('guide_mode').value;if(p.mode==='route')for(const n of [1,2,3])p.rates[n]=Number(get('guide_rate'+n)?.value??p.rates[n]);if(get('guide_hourly'))p.hourlyRate=Number(get('guide_hourly').value);if(get('guide_shift'))p.shiftRate=Number(get('guide_shift').value);if(get('guide_trip_pricing'))p.tripPricingMode=get('guide_trip_pricing').value;if(get('guide_trip_rate'))p.tripRate=Number(get('guide_trip_rate').value);}
+    if(step===0){p.mode=app.querySelector('input[name="guide_mode"]:checked')?.value||p.mode;if(p.mode==='route')for(const n of [1,2,3])p.rates[n]=Number(get('guide_rate'+n)?.value??p.rates[n]);if(get('guide_hourly'))p.hourlyRate=Number(get('guide_hourly').value);if(get('guide_shift'))p.shiftRate=Number(get('guide_shift').value);p.tripPricingMode=app.querySelector('input[name="guide_trip_pricing"]:checked')?.value||p.tripPricingMode||'fixed';if(get('guide_trip_rate'))p.tripRate=Number(get('guide_trip_rate').value);}
     if(step===1){p.schedule=get('guide_schedule').value;if(get('guide_work')){p.workDays=Number(get('guide_work').value);p.offDays=Number(get('guide_off').value);p.anchor=get('guide_anchor').value;}}
     if(step===2){p.overtimeEnabled=get('guide_ot').checked;p.overtimeRate=Number(get('guide_otrate').value);p.waitingEnabled=get('guide_wait').checked;p.waitingRate=Number(get('guide_waitrate').value);p.waitingMode=get('guide_waitmode').value;p.th1=Number(get('guide_th1').value);p.th2=Number(get('guide_th2').value);p.hourlyRate=Number(get('guide_waitbase').value);}
     if(step===3){p.salaryDay=Number(get('guide_salary').value);p.advanceDay=Number(get('guide_advance').value);p.balanceMethod=get('guide_balance').value;}
   }
-  for(const id of ['guide_mode','guide_schedule'])if(get(id))get(id).onchange=()=>{collect();renderWorkSetup(app);};
+  if(get('guide_schedule'))get('guide_schedule').onchange=()=>{collect();renderWorkSetup(app);};
+  app.querySelectorAll('input[name="guide_mode"],input[name="guide_trip_pricing"]').forEach(input=>input.onchange=()=>{collect();renderWorkSetup(app);});
   get('guide_back').onclick=()=>{collect();if(step){state.setup.step--;render();}else postponeWorkSetup();};
   get('guide_cancel').onclick=postponeWorkSetup;
   get('guide_next').onclick=()=>{
     const inputs=[...app.querySelectorAll('input')];if(inputs.some(i=>!i.reportValidity()))return;
     collect();if(!WorklogProfile.validProfile(p)){get('guide_error').textContent='Проверьте даты, ставки и число дней.';return;}
     if(step<3){state.setup.step++;render();return;}
-    if(saveDB({...DB,version:2,profile:p,payments:DB.payments||{}})){state.setup=null;state.settingsDirty=false;state.tab='home';render();toast('Профиль сохранён');}
+    if(saveDB({...DB,version:2,profile:p,payments:DB.payments||{}})){state.setup=null;state.settingsDirty=false;state.tab='home';render();toast('Профиль сохранён на устройстве');}
   };
 }
 function renderUniversalForm(date){
@@ -61,16 +65,17 @@ function renderUniversalForm(date){
   const t=e?.tariff||WorklogProfile.tariff(p);
   const tripOptions=[['1','1'],['2','2'],['3','3'],['4','4']];
   const routeField=t.mode==='route'||t.mode==='trip'?`<label class="field-label">Количество рейсов</label><div class="segmented" id="u_route">${tripOptions.map(([v,l])=>`<button type="button" data-v="${v}" class="${String(e?.route||1)===v?'on':''}">${l}</button>`).join('')}<button type="button" data-v="more" class="${Number(e?.route)>4?'on':''}">Ещё</button></div>${Number(e?.route)>4?profileInput('u_route_more','Своё количество рейсов',e.route,'number','min="1" max="1000" step="1"'):''}`:'';
-  const hoursField=t.mode==='shift'?'':profileInput('u_hours','Отработано часов',e?.hours??0,'number','min="0" max="24" step="0.01"');
+  const hoursField=['shift','trip'].includes(t.mode)?'':profileInput('u_hours','Отработано часов',e?.hours??0,'number','min="0" max="24" step="0.01"');
   return `<div class="card"><button class="btn" id="u_back">Назад</button><h2>${t.mode==='shift'?'Отработанная смена':t.mode==='trip'?'Рейсы за смену':'Рабочий день'}</h2>${setupCheck('u_done','Смена отработана',e?.done??true)}
     ${hoursField}
     ${routeField}
     ${t.mode==='trip'&&t.tripPricingMode==='individual'&&Number(e?.route)>0?profileInput('u_trip_amounts','Сумма рейса (можно указать общую)',e?.tripAmounts?.[0]??t.tripRate,'number','min="0" max="10000000" step="0.01"'):''}
     ${t.overtimeRate>0?profileInput('u_ot','Часы переработки',e?.overtimeHours??0,'number','min="0" max="24" step="0.01"'):''}
     ${t.waitingMode==='hours'?profileInput('u_wait','Часы ожидания',e?.waitingHours??0,'number','min="0" max="24" step="0.01"'):''}
-    ${t.waitingMode==='departure'?profileInput('u_dep','Фактическое время выезда',e?.departure||'','time')+setupSelect('u_shift','Смена для порога ожидания',[['1','Первая'],['2','Вторая']],String(e?.shift||(shiftByDate(parseYmd(date))===2?2:1))):''}
-    ${sameDay(parseYmd(date),lastDayOfMonth(parseYmd(date)))?fieldAfter('u_after',e?.after):''}
-    <p class="muted">${t.mode==='shift'?'Фиксированная сумма: '+fmt2(t.shiftRate)+' ₽ за смену.':t.mode==='trip'?'Цена рейса: '+fmt2(t.tripRate||0)+' ₽. Часы не участвуют.':'Ставка: '+fmt2(t.mode==='route'?t.rates[e?.route||1]:t.hourlyRate)+' ₽/ч.'} ${t.overtimeRate>0?'Переработка: '+fmt2(t.overtimeRate)+' ₽/ч.':''} ${t.waitingRate>0?'Ожидание: '+fmt2(t.waitingRate)+' ₽/ч.':''}</p><output id="u_total" style="font-size:24px;font-weight:700"></output><p role="alert" id="u_error"></p><button class="btn primary" id="u_save">Сохранить</button></div>`;
+    ${setupSelect('u_shift','Смена',[['1','Первая'],['2','Вторая']],String(e?.shift||(shiftByDate(parseYmd(date))===2?2:1)))}
+    ${t.waitingMode==='departure'?profileInput('u_dep','Фактическое время выезда',e?.departure||'','time'):''}
+    ${sameDay(parseYmd(date),lastDayOfMonth(parseYmd(date)))?`<div id="u_after_wrap">${fieldAfter('u_after',e?.after)}</div>`:''}
+    <p role="alert" id="u_error"></p></div><dialog class="earnings-dialog" id="earningsDialog" aria-labelledby="earningsTitle"><h2 id="earningsTitle">Расчёт за день</h2><div id="u_calcBox"></div><button class="btn" id="earningsClose" type="button">Закрыть</button></dialog><div class="day-savebar"><button class="earnings-trigger" id="u_earnings" type="button" aria-haspopup="dialog">Заработано · подробнее<strong><output id="u_total"></output></strong></button><button class="btn primary" id="u_save">Сохранить</button></div>`;
 }
 function usesUniversalForm(date){
   const p=DB.profile;
@@ -81,8 +86,8 @@ function bindUniversalForm(){
   const g=id=>document.getElementById(id),date=state.editDate;
   const tariff=structuredClone(DB.days[date]?.entry?.tariff||WorklogProfile.tariff(DB.profile));
   const readRoute=()=>{const seg=g('u_route');const selected=seg?.querySelector('button.on')?.dataset.v;return selected==='more'?Number(g('u_route_more')?.value||5):Number(selected||1);};
-  const entry=()=>{const done=g('u_done').checked,route=readRoute(),amount=g('u_trip_amounts'),out={done,hours:done?Number(g('u_hours')?.value||0):0,route,overtimeHours:done?Number(g('u_ot')?.value||0):0,waitingHours:done?Number(g('u_wait')?.value||0):0,departure:done?(g('u_dep')?.value||''):'',shift:Number(g('u_shift')?.value||1),after:!!g('u_after')?.checked,tariff};if(amount)out.tripAmounts=[...Array(route)].map(()=>Number(amount.value||tariff.tripRate||0));return out;};
-  const update=()=>{try{const c=WorklogProfile.calculate(entry());g('u_total').textContent=fmt2(c.totalCents/100)+' ₽';g('u_error').textContent='';}catch(e){g('u_error').textContent=e.message;}};
+  const entry=()=>{const done=g('u_done').checked,route=readRoute(),amount=g('u_trip_amounts'),shift=Number(g('u_shift')?.value||1),out={done,hours:done?Number(g('u_hours')?.value??DB.days[date]?.entry?.hours??0):0,route,overtimeHours:done?Number(g('u_ot')?.value||0):0,waitingHours:done?Number(g('u_wait')?.value||0):0,departure:done?(g('u_dep')?.value||''):'',shift,after:shift===2&&!!g('u_after')?.checked,tariff};if(amount)out.tripAmounts=[...Array(route)].map(()=>Number(amount.value||tariff.tripRate||0));return out;};
+  const update=()=>{if(g('u_after_wrap'))g('u_after_wrap').hidden=Number(g('u_shift').value)!==2;try{const c=WorklogProfile.calculate(entry());g('u_total').textContent=fmt2(c.totalCents/100)+' ₽';g('u_calcBox').innerHTML=`<div class="calc-row"><span>Основная оплата</span><b>${fmt2(c.baseCents/100)} ₽</b></div>${tariff.overtimeRate>0?`<div class="calc-row"><span>Переработка</span><b>${fmt2(c.overtimeCents/100)} ₽</b></div>`:''}${tariff.waitingMode!=='none'?`<div class="calc-row"><span>Ожидание</span><b>${fmt2(c.waitingCents/100)} ₽</b></div>`:''}<div class="calc-row total"><span>Итого</span><b>${fmt2(c.totalCents/100)} ₽</b></div>`;g('u_error').textContent='';}catch(e){g('u_error').textContent=e.message;}};
   g('u_back').onclick=()=>{state.editDate=null;render();};
   ['u_hours','u_done','u_ot','u_route','u_route_more','u_trip_amounts','u_wait','u_dep','u_shift'].forEach(id=>{if(g(id))g(id).oninput=update;});
   g('u_route')?.addEventListener('click',e=>{const b=e.target.closest('button[data-v]');if(!b)return;g('u_route').querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));if(b.dataset.v==='more'&&!g('u_route_more')){g('u_route').insertAdjacentHTML('afterend',profileInput('u_route_more','Своё количество рейсов',5,'number','min="1" max="1000" step="1"'));g('u_route_more').oninput=update;}update();});
@@ -91,7 +96,7 @@ function bindUniversalForm(){
       const days={...DB.days};if(e.done)days[date]={date,entry:e};else delete days[date];
       if(saveDB({...DB,days})){state.editDate=null;render();toast('Сохранено');}
     }catch(e){g('u_error').textContent=e.message;}
-  };update();
+  };bindEarningsDialog('u_earnings');update();
 }
 function renderPayments(){
   const period=state.paymentMonth||`${state.viewYear}-${String(state.viewMonth+1).padStart(2,'0')}`;

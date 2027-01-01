@@ -111,6 +111,47 @@
   .toast.show{opacity:1; transform:translateX(-50%) translateY(0);}
   .modal{position:fixed; inset:0; background:rgba(0,0,0,0.5); display:none; z-index:50; align-items:center; justify-content:center; padding:20px; backdrop-filter: blur(2px);}
   .modal.show{display:flex;}
+  /* Calendar workspace: one month, one action per date. */
+  .month-board{--weeks:6;}
+  main.calendar-mode{padding-left:6px;padding-right:6px;}
+  .month-board .summary-card{background:var(--card);color:var(--txt);border:1px solid var(--line);padding:12px 14px;margin-bottom:10px;box-shadow:none;}
+  .month-board .summary-sum{font-size:25px;line-height:1.15;}
+  .month-board .summary-label{font-size:11px;color:var(--muted);}
+  .month-board .summary-sub{margin-top:5px;font-size:12px;}
+  .month-board .progress{height:4px;margin-top:8px;background:var(--track);}
+  .month-board .progress-fill{background:var(--green);}
+  .month-board .summary-meta{font-size:11px;margin-top:5px;}
+  .month-board .month-nav{margin-bottom:6px;border:0;background:transparent;padding:0;}
+  .calendar-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));grid-template-rows:24px repeat(var(--weeks),minmax(44px,1fr));height:430px;min-height:288px;gap:2px;}
+  .calendar-weekday{text-align:center;color:var(--muted);font-size:11px;font-weight:600;align-self:center;}
+  .calendar-grid .calendar-day{position:relative;display:flex;flex-direction:column;align-items:stretch;justify-content:space-between;gap:1px;min-width:0;padding:5px 2px;background:var(--card);border:1px solid var(--line);border-radius:8px;color:var(--txt);font:inherit;text-align:center;box-shadow:none;}
+  .calendar-grid .calendar-day.is-off{background:transparent;}
+  .calendar-grid .calendar-day.is-today{border:2px solid var(--accent);padding:4px 1px;}
+  .calendar-day .day-number{font-size:14px;font-weight:750;line-height:1.1;align-self:flex-start;margin-left:3px;}
+  .calendar-day .day-hours{font-size:10px;color:var(--muted);font-variant-numeric:tabular-nums;}
+  .calendar-day .day-amount{font-size:clamp(9px,2.7vw,12px);font-weight:750;line-height:1.2;color:var(--green);font-variant-numeric:tabular-nums;overflow-wrap:anywhere;}
+  .calendar-caption{font-size:10px;color:var(--muted);text-align:right;margin:4px 0 0;}
+  .calendar-setup{font:inherit;border:0;background:transparent;color:var(--accent);padding:0;text-decoration:underline;font-size:11px;}
+  .day-editor{padding-bottom:100px;}
+  .day-editor .card{padding:12px;margin-bottom:10px;box-shadow:none;}
+  .day-editor .input-group{margin-bottom:10px;}
+  .day-editor .input-group input{padding:20px 12px 6px;min-height:52px;}
+  .day-editor .input-group label{left:12px;}
+  .day-editor .segmented{margin-bottom:10px;}
+  .day-savebar{position:fixed;left:12px;right:12px;bottom:calc(10px + env(safe-area-inset-bottom));z-index:35;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center;padding:10px;background:var(--card);border:1px solid var(--line);border-radius:16px;box-shadow:0 6px 26px rgba(0,0,0,.14);}
+  .earnings-trigger{display:flex;flex-direction:column;align-items:flex-start;gap:2px;border:0;background:transparent;color:var(--muted);font:inherit;font-size:11px;text-align:left;min-height:44px;padding:0 4px;cursor:pointer;}
+  .earnings-trigger strong{color:var(--green);font-size:20px;font-variant-numeric:tabular-nums;}
+  .day-savebar .btn{min-height:48px;}
+  .earnings-dialog{width:min(94vw,480px);max-height:80svh;overflow:auto;background:var(--card);color:var(--txt);border:1px solid var(--line);border-radius:20px;padding:20px;}
+  .earnings-dialog::backdrop{background:rgba(5,15,28,.5);}
+  .earnings-dialog h2{margin:0 0 14px;font-size:18px;}
+  .earnings-dialog .btn{width:100%;margin-top:12px;}
+  .choice-cards{display:grid;gap:8px;margin:12px 0;}
+  .choice-card{display:flex;gap:12px;align-items:flex-start;padding:12px;border:1px solid var(--line);border-radius:12px;cursor:pointer;background:var(--card);}
+  .choice-card:has(input:checked){border-color:var(--accent);background:var(--accent-bg);}
+  .choice-card input{accent-color:var(--accent);width:20px;height:20px;margin-top:2px;flex-shrink:0;}
+  .choice-card small{display:block;color:var(--muted);margin-top:3px;}
+  @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important;}}
   [hidden]{display:none!important;}
   .modal-box{background:var(--card); border-radius:20px; padding:20px; max-width:340px; width:100%;}
   .modal-box h3{margin:0 0 8px; font-size:18px;}
@@ -247,7 +288,7 @@ function clearAccount(){
   cancelConfirm?.();
   DB=normalizeRemote();
   const date=today();
-  Object.assign(state,{tab:'home',viewYear:date.getFullYear(),viewMonth:date.getMonth(),editDate:null,settingsDirty:false,setup:null,paymentMonth:null,podOpen:false,podSecondOpen:false});
+  Object.assign(state,{tab:'home',viewYear:date.getFullYear(),viewMonth:date.getMonth(),editDate:null,formDraft:null,settingsDirty:false,setup:null,paymentMonth:null,podOpen:false,podSecondOpen:false});
 }
 async function bindAccount(user){
   clearAccount();
@@ -377,7 +418,7 @@ function renderSyncStatus(){
   document.getElementById('syncStatus').textContent=unresolved
     ? 'Есть изменения на другом устройстве. Ваш черновик сохранён.'
     : blocked==='worklog_too_large'?'Данные превышают лимит сервера. Черновик сохранён на устройстве.'
-    : blocked?'Сервер отклонил данные. Черновик сохранён на устройстве.'
+    : blocked?(DB.version===2?'Сервер не принял профиль работы. Он сохранён на телефоне. Требуется обновление серверной версии.':'Сервер отклонил данные. Черновик сохранён на устройстве.')
     : messages[error] || (offline?'Без интернета. Изменения сохраняются на устройстве.':error
       ? (pending?'Нет синхронизации. Изменения сохранены на устройстве.':'Синхронизация недоступна.')
       : pending?'Изменения ожидают отправки.':revision===null?'Ожидание первой синхронизации…':'Данные синхронизированы.');
@@ -388,8 +429,9 @@ function renderSyncStatus(){
   document.getElementById('syncRetryLocal').hidden=!unresolved;
   document.getElementById('syncExportDraft').hidden=!conflict && !blocked;
   const retryCache=['cache_corrupt','cache_unreadable'].includes(error);
-  document.getElementById('syncRefresh').hidden=!error || unresolved || !!blocked;
-  document.getElementById('syncRefresh').textContent=retryCache?'Повторить чтение':'Повторить синхронизацию';
+  document.getElementById('syncRefresh').hidden=(!error && !blocked) || unresolved;
+  document.getElementById('syncRefresh').disabled=offline;
+  document.getElementById('syncRefresh').textContent=blocked?'Повторить отправку':retryCache?'Повторить чтение':'Повторить синхронизацию';
 }
 async function recoverSync(choice){
   if(!sync || !syncAvailable()) return;
@@ -638,7 +680,7 @@ function setTab(t){
     adminSecret=null;
     if(state.tab==='employees') employeeView={...employeeView};
   }
-  state.tab=t; state.editDate=null; state.settingsDirty=false; state.setup=null;
+  state.tab=t; state.editDate=null; state.formDraft=null; state.settingsDirty=false; state.setup=null;
   document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('active', b.dataset.tab===t));
   render(); window.scrollTo({top:0, behavior:'instant'});
   if(t==='employees'){refreshEmployees();refreshInvites();}
@@ -650,6 +692,7 @@ document.getElementById('nav').addEventListener('click', e=>{
 document.getElementById('btnAddToday').onclick = () => {
   const dateStr=ymd(workDate()), rec=DB.days[dateStr];
   state.editDate = dateStr;
+  state.formDraft=null;
   state.podOpen=!!(rec?.pod?.s1?.hours || rec?.pod?.s2?.hours);
   state.podSecondOpen=!!(rec?.pod?.s2?.hours);
   render();
@@ -663,7 +706,7 @@ function renderLogin(app){
   ${resetting && !administratorRecovery?'':'<div class="input-group"><input id="loginEmail" type="email" autocomplete="username" placeholder=" " required maxlength="254"><label for="loginEmail">Электронная почта</label></div>'}
   <div class="input-group"><input id="loginPassword" type="password" autocomplete="${authMode==='login'?'current-password':'new-password'}" placeholder=" " required minlength="12" maxlength="128"><label for="loginPassword">${resetting?'Новый пароль':'Пароль'}</label></div>
   ${registering || resetting?`<div class="input-group"><input id="loginInvite" type="${administratorRecovery?'password':'text'}" autocapitalize="off" spellcheck="false" autocomplete="off" placeholder=" " maxlength="128" required><label for="loginInvite">${registering?'Код приглашения':'Код восстановления'}</label></div>`:''}
-  ${!registering && !resetting && nativeSession?'<label class="checkbox-row"><input id="loginRemember" type="checkbox"><span>Запомнить меня на 30 дней</span></label>':''}
+  ${!registering && !resetting && nativeSession?'<label class="checkbox-row"><input id="loginRemember" type="checkbox"><span>Запомнить меня</span></label>':''}
   <div style="display:grid;gap:10px"><button class="btn primary" type="submit">${registering?'Зарегистрироваться':resetting?'Установить пароль':'Войти'}</button>
   ${authMode==='reset'?'<button class="btn ghost" type="button" id="adminRecoveryBtn">Резервный код администратора</button>':''}
   ${authMode==='login'?'<button class="btn ghost" type="button" id="registerBtn">Зарегистрироваться</button><button class="btn" type="button" id="resetBtn">Забыл пароль</button>':'<button class="btn ghost" type="button" id="loginBack">Ко входу</button>'}</div></form>
@@ -762,7 +805,7 @@ function renderRestore(app){
   document.getElementById('restoreForget').onclick=()=>forgetRemembered();
 }
 function updateEmployeeTab(){
-  document.getElementById('navEmployees').style.display=adminAvailable()?'flex':'none';
+  document.getElementById('navEmployees').style.display='none';
 }
 function closeAdmin(){
   adminEpoch++; employeesLoading=false; employeesError=''; inviteBusy=false;
@@ -1084,6 +1127,11 @@ document.getElementById('syncExportDraft').onclick=event=>{
   if(draft) return exportBackup(draft,event.currentTarget,'worklog_draft_');
 };
 document.getElementById('syncRefresh').onclick=()=>{
+  if(syncState?.pending?.blocked){
+    if(!sync?.retryRejected()) return;
+    scheduleSync(0);
+    return;
+  }
   if(['cache_corrupt','cache_unreadable'].includes(syncState?.error)){
     if(!sync?.retryCache()){
       toast('Локальная копия пока недоступна. Не очищайте данные приложения.');
@@ -1101,7 +1149,9 @@ function render(){
   const btnAdd = document.getElementById('btnAddToday');
   btnAdd.style.display = 'none';
   const employee = authReady && canWrite(activeUser,isAdmin) && !accountError;
-  document.getElementById('nav').style.display = employee ? 'flex' : 'none';
+  document.getElementById('nav').style.display = employee && !state.editDate && !state.setup ? 'flex' : 'none';
+  app.classList.toggle('day-editor',!!state.editDate && !state.setup);
+  app.classList.toggle('calendar-mode',state.tab==='home' && !state.editDate && !state.setup);
   updateEmployeeTab();
   renderSyncStatus();
   document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('active',b.dataset.tab===state.tab));
@@ -1158,42 +1208,39 @@ function renderHome(data=DB,y=state.viewYear,m=state.viewMonth){
   const t=today();
   const sum=monthSummary(y,m,data);
   const pct = sum.scheduledDays ? Math.min(100,Math.round(sum.filled/sum.scheduledDays*100)) : null;
-  let rows='';
+  const offset=(new Date(y,m,1).getDay()+6)%7;
+  const weeks=Math.ceil((offset+n)/7);
+  let rows=Array.from({length:offset},()=>'<div class="calendar-empty" aria-hidden="true"></div>').join('');
   for(let day=1; day<=n; day++){
     const d=new Date(y,m,day);
     const key=ymd(d);
     const planned=data.profile?WorklogProfile.scheduled(key,data.profile):null;
     const sh=planned===null?shiftByDate(d,data.settings):planned;
     const rec=data.days[key];
-    let brief='';
+    let hours='',amount='',spoken='Нет записи';
     if(rec){
       const c=calcDay(rec,data.settings);
       if(c){
-        const lines=[];
-        if(c.mainCalc) lines.push(`<div><span>Осн: ${fmtHours(c.mainCalc.hours)} ч</span> <span class="val">${fmt2(c.mainCalc.earned)} ₽</span></div>`);
-        if(c.podCalc.s1) lines.push(`<div><span>Подр: ${fmtHours(c.podCalc.s1.hours)} ч</span> <span class="val">${fmt2(c.podCalc.s1.earned)} ₽</span></div>`);
-        if(c.podCalc.s2) lines.push(`<div><span>Подр2: ${fmtHours(c.podCalc.s2.hours)} ч</span> <span class="val">${fmt2(c.podCalc.s2.earned)} ₽</span></div>`);
-        brief = `<div class="day-lines">${lines.join('')}</div>`;
+        const total=round2(c.totalEarned+c.totalWaitR);
+        hours=Number(c.totalHours.toFixed(2)).toString().replace('.',',')+' ч';
+        amount=Number.isInteger(total)?String(total):fmt2(total);
+        spoken=hours+', заработано '+fmt2(total)+' рублей';
       }
     }
     const isToday = sameDay(d,t);
     rows += `
-      <div class="day-item" style="${isToday?'border-color:var(--accent);':''}" data-date="${key}">
-        <div class="day-date" style="${isToday?'background:var(--accent); color:#fff;':''}">${day}<span style="${isToday?'color:rgba(255,255,255,0.8);':''}">${WD_SHORT[d.getDay()]}</span></div>
-        <div class="day-info">
-          <div class="day-shift"><span class="badge ${shiftClass(sh)}">${sh==='manual'?'По факту выхода':shiftLabel(sh)}</span></div>
-          ${brief || '<div class="day-lines"><div>Нет записи</div></div>'}
-        </div>
-        <svg viewBox="0 0 24 24" width="20" height="20" stroke="var(--muted)" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
-      </div>`;
+      <button type="button" class="day-item calendar-day ${sh==='off'?'is-off':''} ${isToday?'is-today':''}" data-date="${key}" aria-label="${formatDateLong(d)}. ${spoken}" ${isToday?'aria-current="date"':''}>
+        <span class="day-number">${day}</span><span class="day-hours">${hours||'\u00a0'}</span><span class="day-amount">${amount||'\u00a0'}</span>
+      </button>`;
   }
   return `
-    ${data===DB&&!data.profile?'<div class="card"><h2>Настроим вашу работу</h2><p>График, ставка и выплаты — несколько простых шагов.</p><button class="btn primary" id="startSetup">Настроить</button></div>':''}
+    <section class="month-board" style="--weeks:${weeks}">
     <div class="card summary-card">
       <div class="summary-top">
         <div>
           <div class="summary-label">Заработано за месяц</div>
           <div class="summary-sum">${fmt2(sum.total)} ₽</div>
+          ${data===DB&&!data.profile?'<button class="calendar-setup" id="startSetup">Настроить профиль работы</button>':''}
         </div>
       </div>
       <div class="summary-sub">
@@ -1208,10 +1255,20 @@ function renderHome(data=DB,y=state.viewYear,m=state.viewMonth){
       <div class="month-title">${MONTHS[m]} ${y}</div>
       <button id="nextM"><svg viewBox="0 0 24 24" width="20" height="20" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg></button>
     </div>
-    <div class="day-list">${rows}</div>
+    <div class="calendar-grid" id="monthGrid" aria-label="Календарь месяца">${['Пн','Вт','Ср','Чт','Пт','Сб','Вс'].map(label=>`<div class="calendar-weekday">${label}</div>`).join('')}${rows}${Array.from({length:weeks*7-offset-n},()=>'<div class="calendar-empty" aria-hidden="true"></div>').join('')}</div>
+    <p class="calendar-caption">В клетках — общие часы и заработок, ₽</p></section>
   `;
 }
+function fitMonthCalendar(){
+  const grid=document.getElementById('monthGrid');
+  if(typeof grid?.getBoundingClientRect!=='function')return;
+  const nav=document.getElementById('nav');
+  const navHeight=nav?.getBoundingClientRect?.().height||80;
+  grid.style.height=Math.max(288,window.innerHeight-grid.getBoundingClientRect().top-navHeight-28)+'px';
+}
+window.addEventListener('resize',fitMonthCalendar);
 function bindHome(){
+  if(window.requestAnimationFrame)window.requestAnimationFrame(fitMonthCalendar);
   const setup=document.getElementById('startSetup');if(setup) setup.onclick=startWorkSetup;
   document.getElementById('prevM').onclick=()=>{ let m=state.viewMonth-1, y=state.viewYear; if(m<0){m=11;y--;} state.viewMonth=m; state.viewYear=y; render(); };
   document.getElementById('nextM').onclick=()=>{ let m=state.viewMonth+1, y=state.viewYear; if(m>11){m=0;y++;} state.viewMonth=m; state.viewYear=y; render(); };
@@ -1219,6 +1276,7 @@ function bindHome(){
     el.onclick=()=>{
       const dateStr=el.dataset.date, rec=DB.days[dateStr];
       state.editDate=dateStr;
+      state.formDraft=null;
       state.podOpen=!!(rec?.pod?.s1?.hours || rec?.pod?.s2?.hours);
       state.podSecondOpen=!!(rec?.pod?.s2?.hours);
       render();
@@ -1230,7 +1288,7 @@ function renderForm(dateStr){
   const d = parseYmd(dateStr);
   const sh = shiftByDate(d);
   const isVyh = sh==='off';
-  const rec = DB.days[dateStr] || {date:dateStr, main:{}, pod:{s1:{}, s2:{}}};
+  const rec = (state.formDraft?.date===dateStr?state.formDraft:DB.days[dateStr]) || {date:dateStr, main:{}, pod:{s1:{}, s2:{}}};
   const isLast = sameDay(d, lastDayOfMonth(d));
   const m = rec.main||{}, p1 = (rec.pod&&rec.pod.s1)||{}, p2 = (rec.pod&&rec.pod.s2)||{};
   const mirror = isVyh ? 0 : (sh===1?2:1);
@@ -1269,7 +1327,7 @@ function renderForm(dateStr){
     } else {
       podHtml += `<button class="btn ghost" id="addPodSecondBtn" type="button" style="width:100%; margin-bottom:16px;">+ Добавить подработку 2-й смены</button>`;
     }
-  } else if(podOpen){
+  } else {
     podHtml = `
       <div class="card">
         <h2>Подработка <span class="badge ${mirror===1?'s1':'s2'}">${shiftLabel(mirror)}</span></h2>
@@ -1278,9 +1336,8 @@ function renderForm(dateStr){
         ${fieldDeparture('p1_dep', p1.departure)}
         ${(isLast && mirror===2) ? fieldAfter('p1_after', p1.after) : ''}
       </div>`;
-  } else {
-    podHtml = `<button class="btn ghost" id="openPodBtn" type="button" style="width:100%; margin-bottom:16px;">+ Подработка</button>`;
   }
+  if(!isVyh) podHtml=`<button class="btn ghost" id="openPodBtn" type="button" style="width:100%;margin-bottom:12px" aria-haspopup="dialog">${hasBlock(p1)?'Подработка · изменить':'+ Подработка'}</button><dialog class="earnings-dialog" id="sideWorkDialog" aria-label="Подработка">${podHtml}<button class="btn primary" id="closeSideWork" type="button">Готово</button></dialog>`;
   return `
     <div style="display:flex; gap:8px; margin-bottom:16px;">
       <button class="btn grow" id="backBtn" style="justify-content:flex-start; padding-left:12px;">
@@ -1290,11 +1347,8 @@ function renderForm(dateStr){
     </div>
     ${mainHtml}
     ${podHtml}
-    <div class="card">
-      <h2>Расчёт за день</h2>
-      <div id="calcBox"></div>
-    </div>
-    <button class="btn primary grow" id="saveBtn" style="width:100%; padding:16px; font-size:16px; margin-bottom:24px;">Сохранить</button>
+    <dialog class="earnings-dialog" id="earningsDialog" aria-labelledby="earningsTitle"><h2 id="earningsTitle">Расчёт за день</h2><div id="calcBox"></div><button class="btn" id="earningsClose" type="button">Закрыть</button></dialog>
+    <div class="day-savebar"><button class="earnings-trigger" id="dayEarnings" type="button" aria-haspopup="dialog">Заработано · подробнее<strong id="dayTotal">0,00 ₽</strong></button><button class="btn primary" id="saveBtn" type="button">Сохранить</button></div>
   `;
 }
 function fieldHours(id,val){
@@ -1315,15 +1369,18 @@ function fieldAfter(id,val){
 function bindForm(){
   if(usesUniversalForm(state.editDate)){bindUniversalForm();return;}
   const dateStr = state.editDate;
-  document.getElementById('backBtn').onclick=()=>{ state.editDate=null; render(); };
+  document.getElementById('backBtn').onclick=()=>{ state.editDate=null;state.formDraft=null;render(); };
   document.getElementById('clearBtn').onclick=async()=>{
     if(await confirmModal('Очистить день?','Запись будет удалена.','Удалить')){
       const days={...DB.days}; delete days[dateStr];
-      if(saveDB({...DB,days})){state.editDate=null; render(); toast('День очищен');}
+      if(saveDB({...DB,days})){state.editDate=null;state.formDraft=null;render();toast('День очищен');}
     }
   };
   const openPod=document.getElementById('openPodBtn');
-  if(openPod) openPod.onclick=()=>{state.podOpen=true;render();};
+  if(openPod){
+    openPod.onclick=()=>{state.formDraft=collectForm();state.podOpen=true;document.getElementById('sideWorkDialog').showModal?.();};
+    document.getElementById('closeSideWork').onclick=()=>document.getElementById('sideWorkDialog').close?.();
+  }
   const addPodSecond=document.getElementById('addPodSecondBtn');
   if(addPodSecond) addPodSecond.onclick=()=>{
     if(!Number(document.getElementById('p1_hours')?.value) || !readSeg('p1_route')){
@@ -1331,6 +1388,7 @@ function bindForm(){
       return;
     }
     state.podSecondOpen=true;
+    state.formDraft=collectForm();
     render();
   };
   document.querySelectorAll('.segmented').forEach(seg=>{
@@ -1343,11 +1401,18 @@ function bindForm(){
   ['m_hours','m_route','m_dep','m_after','p1_hours','p1_route','p1_dep','p1_after','p2_hours','p2_route','p2_dep','p2_after']
     .forEach(id=>{ const el=document.getElementById(id); if(el){ el.addEventListener('input', updateCalc); el.addEventListener('change', updateCalc); } });
   document.getElementById('saveBtn').onclick=saveForm;
+  bindEarningsDialog('dayEarnings');
   updateCalc();
+}
+function bindEarningsDialog(trigger){
+  const dialog=document.getElementById('earningsDialog');
+  document.getElementById(trigger).onclick=()=>dialog.showModal();
+  document.getElementById('earningsClose').onclick=()=>dialog.close();
+  dialog.onclick=event=>{if(event.target===dialog){const rect=dialog.getBoundingClientRect();if(event.clientX<rect.left||event.clientX>rect.right||event.clientY<rect.top||event.clientY>rect.bottom)dialog.close();}};
 }
 function readSeg(id){
   const seg=document.getElementById(id);
-  return seg && seg.querySelector('button.on') ? seg.querySelector('button.on').dataset.v : '';
+  return seg?.querySelector('button.on')?.dataset?.v || '';
 }
 function collectForm(){
   const dateStr=state.editDate;
@@ -1390,6 +1455,7 @@ function updateCalc(){
   if(c.podCalc.s2) html += blockHtml('Подработка (Смена 2)', c.podCalc.s2);
   if(!html) html='<div class="muted">Введите данные для расчёта</div>';
   const total = round2(c.totalEarned + c.totalWaitR);
+  document.getElementById('dayTotal').textContent=fmt2(total)+' ₽';
   html += `
     <div class="calc-row"><span>Часы всего</span><b>${fmtHours(c.totalHours)}</b></div>
     <div class="calc-row"><span>Заработано</span><b>${fmt2(c.totalEarned)} ₽</b></div>
@@ -1413,7 +1479,7 @@ function saveForm(){
     days[obj.date]=obj;
   }
   if(saveDB({...DB,days})){
-    state.editDate=null; render(); toast(empty?'Пустой день удалён':'Сохранено');
+    state.editDate=null;state.formDraft=null;render();toast(empty?'Пустой день удалён':'Сохранено');
   }
 }
 function aggregate(data=DB){
